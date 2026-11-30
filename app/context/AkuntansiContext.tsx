@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { loadPencairan, jurnalPencairan } from '@/app/lib/pencairan';
 import { recordActivity } from '@/app/lib/recordActivity';
 
 /* ================================================================ */
@@ -109,7 +110,7 @@ interface AkuntansiContextType {
   // Reporting
   getSaldoAkun: (kodeAkun: string, sampaiTgl?: string) => number;
   getLabaRugi: (dari?: string, sampai?: string) => { pendapatan: number; beban: { hpp: number; operasional: number; depresiasi: number }; totalBeban: number; labaBersih: number };
-  getNeraca: (sampaiTgl?: string) => { aset: { kas: number; piutang: number; persediaan: number; asetTetap: number; akumDepre: number }; totalAset: number; kewajiban: { utangSku: number; utangOpex: number }; totalKewajiban: number; ekuitas: { modal: number; labaDitahan: number }; totalEkuitas: number; seimbang: boolean };
+  getNeraca: (sampaiTgl?: string) => { aset: { kas: number; piutang: number; persediaan: number; sewaDimuka: number; asetTetap: number; akumDepre: number }; totalAset: number; kewajiban: { utangSku: number; utangOpex: number }; totalKewajiban: number; ekuitas: { modal: number; labaDitahan: number; labaBerjalan: number }; totalEkuitas: number; seimbang: boolean };
 }
 
 const AkuntansiContext = createContext<AkuntansiContextType | null>(null);
@@ -134,7 +135,9 @@ function saveToStorage<T>(key: string, data: T) {
 
 export function AkuntansiProvider({ children }: { children: React.ReactNode }) {
   const [coa, setCoa] = useState<CoaAccount[]>(DEFAULT_COA);
-  const [jurnal, setJurnal] = useState<JurnalEntry[]>([]);
+  const [jurnalManual, setJurnal] = useState<JurnalEntry[]>([]);
+  const [pencairan, setPencairan] = useState<ReturnType<typeof loadPencairan>>([]);
+  const jurnal = useMemo(() => [...jurnalManual, ...jurnalPencairan(pencairan, jurnalManual)], [jurnalManual, pencairan]);
   const [aset, setAset] = useState<AsetTetap[]>([]);
   const [modal, setModal] = useState<ModalEntry[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -158,11 +161,18 @@ export function AkuntansiProvider({ children }: { children: React.ReactNode }) {
     setHydrated(true);
   }, []);
 
+  useEffect(() => {
+    const reload = () => setPencairan(loadPencairan());
+    reload();
+    for (const event of ['pencairan-updated', 'storage', 'refresh-laporan']) window.addEventListener(event, reload);
+    return () => { for (const event of ['pencairan-updated', 'storage', 'refresh-laporan']) window.removeEventListener(event, reload); };
+  }, []);
+
   /* Persist */
   useEffect(() => {
     if (!hydrated) return;
-    saveToStorage(JURNAL_STORAGE, jurnal);
-  }, [jurnal, hydrated]);
+    saveToStorage(JURNAL_STORAGE, jurnalManual);
+  }, [jurnalManual, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -252,8 +262,8 @@ export function AkuntansiProvider({ children }: { children: React.ReactNode }) {
       if (j.akunDebitId === '5-1000') hpp += j.nominal;
       if (j.akunKreditId === '5-1000') hpp -= j.nominal;
       // Operasional: debit 5-2000
-      if (j.akunDebitId === '5-2000') operasional += j.nominal;
-      if (j.akunKreditId === '5-2000') operasional -= j.nominal;
+      if ((j.akunDebitId === '5-2000' || j.akunDebitId === '5-4000')) operasional += j.nominal;
+      if ((j.akunKreditId === '5-2000' || j.akunKreditId === '5-4000')) operasional -= j.nominal;
       // Depresiasi: debit 5-3000
       if (j.akunDebitId === '5-3000') depresiasi += j.nominal;
       if (j.akunKreditId === '5-3000') depresiasi -= j.nominal;
@@ -283,7 +293,8 @@ export function AkuntansiProvider({ children }: { children: React.ReactNode }) {
     const persediaan = saldo('1-1200');
     const asetTetapBruto = saldo('1-2000');
     const akumDepre = saldo('1-2100');
-    const totalAset = kas + piutang + persediaan + asetTetapBruto - akumDepre;
+    const sewaDimuka = saldo('1-1300');
+    const totalAset = kas + piutang + persediaan + sewaDimuka + asetTetapBruto - akumDepre;
 
     const utangSku = saldo('2-1000');
     const utangOpex = saldo('2-1100');
@@ -291,16 +302,20 @@ export function AkuntansiProvider({ children }: { children: React.ReactNode }) {
 
     const modalPemilik = saldo('3-1000');
     const labaDitahan = saldo('3-1100');
-    const totalEkuitas = modalPemilik + labaDitahan;
+    const labaBerjalan = coa.reduce((total, akun) => {
+      if (akun.tipeAkun !== 'PENDAPATAN' && akun.tipeAkun !== 'BEBAN') return total;
+      return total + saldo(akun.kodeAkun) * (akun.saldoNormal === 'KREDIT' ? 1 : -1);
+    }, 0);
+    const totalEkuitas = modalPemilik + labaDitahan + labaBerjalan;
 
     const seimbang = Math.abs(totalAset - (totalKewajiban + totalEkuitas)) < 1;
 
     return {
-      aset: { kas, piutang, persediaan, asetTetap: asetTetapBruto, akumDepre },
+      aset: { kas, piutang, persediaan, sewaDimuka, asetTetap: asetTetapBruto, akumDepre },
       totalAset,
       kewajiban: { utangSku, utangOpex },
       totalKewajiban,
-      ekuitas: { modal: modalPemilik, labaDitahan },
+      ekuitas: { modal: modalPemilik, labaDitahan, labaBerjalan },
       totalEkuitas,
       seimbang,
     };

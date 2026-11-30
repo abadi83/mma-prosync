@@ -6,7 +6,7 @@ import { useAkuntansi } from '@/app/context/AkuntansiContext';
 import BuktiBayarUpload from '@/app/components/BuktiBayarUpload';
 import type { BuktiBayar, OcrResult } from '@/app/types';
 import { fetchMpSummary } from '@/app/lib/marketplaceOrdersClient';
-import { loadPencairan, savePencairan, totalPencairan, PENCAIRAN_STORAGE, type PencairanEntry } from '@/app/lib/pencairan';
+import { bisaCairkan, loadPencairan, normalizeTokoKey, savePencairan, totalPencairan, PENCAIRAN_STORAGE, type PencairanEntry } from '@/app/lib/pencairan';
 import { recordActivity } from '@/app/lib/recordActivity';
 import { readTombstones, applyTombstones, addTombstones, type Tombstone } from '@/app/lib/tombstones';
 import { useSyncedStorage } from '@/app/hooks/useSyncedStorage';
@@ -553,16 +553,16 @@ function PencairanTab() {
   // Saldo per toko: uang yang bisa dicairkan = Pendapatan Kotor − Fee (= HPP + Keuntungan)
   const tokoMap = new Map<string, { key: string; marketplace: string; tokoNama: string; net: number; cair: number }>();
   for (const o of mpOrders) {
-    const key = `${o.marketplace || 'Marketplace'}||${o.tokoNama || 'Tanpa Toko'}`;
+    const key = normalizeTokoKey(`${o.marketplace || 'Marketplace'}||${o.tokoNama || 'Tanpa Toko'}`);
     const t = tokoMap.get(key) || { key, marketplace: o.marketplace || 'Marketplace', tokoNama: o.tokoNama || 'Tanpa Toko', net: 0, cair: 0 };
     t.net += (o.pendapatanKotor || 0) - (o.totalBiaya || 0);
     tokoMap.set(key, t);
   }
   for (const p of pencairan) {
-    if (!p.tokoId) continue;
-    const t = tokoMap.get(p.tokoId);
+    const key = normalizeTokoKey(p.tokoId || `${p.marketplace || 'Marketplace'}||${p.tokoNama || 'Tanpa Toko'}`);
+    const t = tokoMap.get(key);
     if (t) t.cair += p.jumlah;
-    else tokoMap.set(p.tokoId, { key: p.tokoId, marketplace: p.marketplace, tokoNama: p.tokoNama, net: 0, cair: p.jumlah });
+    else tokoMap.set(key, { key, marketplace: p.marketplace, tokoNama: p.tokoNama, net: 0, cair: p.jumlah });
   }
   const tokos = Array.from(tokoMap.values()).sort((a, b) => (b.net - b.cair) - (a.net - a.cair));
   const totalNet = tokos.reduce((s, t) => s + t.net, 0);
@@ -576,9 +576,14 @@ function PencairanTab() {
     const jml = +form.jumlah || 0;
     if (!form.tokoKey || !selected) { alert('⚠️ Pilih toko dulu.'); return; }
     if (jml <= 0) { alert('⚠️ Jumlah harus lebih dari 0.'); return; }
-    if (jml > sisaSelected + 1) { alert(`⚠️ Jumlah melebihi saldo ${selected.tokoNama}. Sisa: Rp ${sisaSelected.toLocaleString('id-ID')}`); return; }
+    if (!bisaCairkan(jml, sisaSelected, totalSisa)) {
+      alert(`⚠️ Masukkan rupiah bulat positif yang tidak melebihi saldo toko maupun saldo total. Sisa toko: Rp ${sisaSelected.toLocaleString('id-ID')}; sisa total: Rp ${totalSisa.toLocaleString('id-ID')}. Rekonsiliasi saldo minus sebelum melanjutkan.`);
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.tanggal)) { alert('Isi tanggal dana masuk rekening.'); return; }
     const entry: PencairanEntry = {
-      id: `pc-${Date.now()}`,
+      jurnalOtomatis: true,
+      id: `pc-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       tanggal: form.tanggal,
       marketplace: selected.marketplace,
       tokoId: selected.key,
@@ -596,7 +601,7 @@ function PencairanTab() {
   };
 
   const hapus = (id: string) => {
-    if (!confirm('Hapus catatan pencairan ini?')) return;
+    if (!confirm('Hapus catatan pencairan ini? Jurnal otomatis terkait juga akan hilang.')) return;
     const next = pencairan.filter(p => p.id !== id);
     setPencairan(next);
     savePencairan(next);
@@ -611,7 +616,8 @@ function PencairanTab() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-800 sm:text-xl">💸 Pencairan Saldo Marketplace</h2>
-          <p className="mt-1 text-sm text-slate-500">Saldo MP = Pendapatan Kotor − Fee (= HPP + Keuntungan). Saat dicairkan, uang masuk ke Kas Besar.</p>
+          <p className="mt-1 text-sm text-slate-500">Saldo MP = Pendapatan Kotor − Fee. Pencairan baru masuk Kas Besar dan otomatis tercatat sebagai debit Kas di Bank dan kredit Piutang Usaha.</p>
+          <p className="mt-1 text-xs text-amber-700">Upload penjualan belum menjurnal piutang otomatis. Rekonsiliasi piutang di Jurnal Umum agar saldo piutang tidak terlihat minus.</p>
         </div>
         <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-700">{tokos.length} toko terdeteksi</span>
       </div>

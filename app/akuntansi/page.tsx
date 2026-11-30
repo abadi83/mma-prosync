@@ -226,7 +226,7 @@ function JurnalUmumTab() {
                   <td className="px-3 py-2.5 text-xs text-slate-600 max-w-[180px] truncate hidden sm:table-cell" title={j.keterangan}>{j.keterangan}</td>
                   <td className="px-3 py-2.5 text-xs text-slate-400 font-mono hidden sm:table-cell">{j.referensi}</td>
                   <td className="px-3 py-2.5 text-center">
-                    <button onClick={() => deleteJurnal(j.id)} className="text-xs text-red-400 hover:text-red-600">✕</button>
+                    {j.id.startsWith('pencairan:') ? <span className="text-xs text-slate-500">Otomatis</span> : <button onClick={() => deleteJurnal(j.id)} className="text-xs text-red-400 hover:text-red-600">✕</button>}
                   </td>
                 </tr>
               );
@@ -522,6 +522,7 @@ function LaporanTab() {
                 <div className="flex justify-between"><span>Kas di Bank</span><span className="font-semibold">{fmtRp(neraca.aset.kas)}</span></div>
                 <div className="flex justify-between"><span>Piutang Usaha</span><span className="font-semibold">{fmtRp(neraca.aset.piutang)}</span></div>
                 <div className="flex justify-between"><span>Persediaan Barang</span><span className="font-semibold">{fmtRp(neraca.aset.persediaan)}</span></div>
+                <div className="flex justify-between"><span>Sewa Dibayar di Muka</span><span className="font-semibold">{fmtRp(neraca.aset.sewaDimuka)}</span></div>
                 <div className="flex justify-between"><span>Aset Tetap</span><span className="font-semibold">{fmtRp(neraca.aset.asetTetap)}</span></div>
                 <div className="flex justify-between text-slate-400"><span>Akum. Depresiasi</span><span>({fmtRp(neraca.aset.akumDepre)})</span></div>
                 <div className="flex justify-between font-bold border-t border-slate-100 pt-1"><span>Total Aset</span><span className="text-violet-700">{fmtRp(neraca.totalAset)}</span></div>
@@ -542,6 +543,7 @@ function LaporanTab() {
               <div className="space-y-1 pl-3 text-sm">
                 <div className="flex justify-between"><span>Modal Pemilik</span><span className="font-semibold">{fmtRp(neraca.ekuitas.modal)}</span></div>
                 <div className="flex justify-between"><span>Laba Ditahan</span><span className="font-semibold">{fmtRp(neraca.ekuitas.labaDitahan)}</span></div>
+                <div className="flex justify-between"><span>Laba/Rugi Belum Ditutup</span><span className="font-semibold">{fmtRp(neraca.ekuitas.labaBerjalan)}</span></div>
                 <div className="flex justify-between font-bold border-t border-slate-100 pt-1"><span>Total Ekuitas</span><span className="text-emerald-600">{fmtRp(neraca.totalEkuitas)}</span></div>
               </div>
             </div>
