@@ -16,6 +16,7 @@ import { ProduksiKardusTab } from '@/app/operasional-gudang/components/ProduksiK
 import { playBeep } from '@/app/lib/beep';
 import { kurirBadge, isPerluProses } from '@/app/lib/kurir';
 import { InstantAlert } from '@/app/components/InstantAlert';
+import { HandoverReportTab } from '@/app/operasional-gudang/components/HandoverReportTab';
 
 type Tab = 'agregasi' | 'picking' | 'qc' | 'packing' | 'runner' | 'logistik' | 'belanja' | 'produksi';
 
@@ -2118,7 +2119,7 @@ function PickingList({ onGoBelanja }: { onGoBelanja?: () => void }) {
 /* ═══════════════════════════════════════════════════════════════════ */
 /* LOGISTIK TAB                                                      */
 /* ═══════════════════════════════════════════════════════════════════ */
-type LogistikSubTab = 'handover' | 'pengantaran' | 'po';
+type LogistikSubTab = 'handover' | 'pengantaran' | 'po' | 'rekap';
 
 function LogistikTab() {
   const { allRows } = useAgregasi();
@@ -2178,6 +2179,7 @@ function LogistikTab() {
           { key: 'handover' as const, label: '📋 Handover', count: allRows.filter(r => r.statusProses === 'Dikirim' && r.handoverId).length },
           { key: 'pengantaran' as const, label: '🧾 Pengantaran', count: null },
           { key: 'po' as const, label: '🛒 PO Pickup', count: null },
+          { key: 'rekap' as const, label: 'Rekap & Resi', count: null },
         ]).map(s => (
           <button key={s.key} onClick={() => setSubTab(s.key)}
             className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${subTab === s.key ? 'bg-brand-500 text-white shadow' : 'text-slate-600 hover:bg-white'}`}>
@@ -2187,6 +2189,7 @@ function LogistikTab() {
       </div>
 
       {subTab === 'handover' && <LogistikHandover allRows={allRows} />}
+      {subTab === 'rekap' && <HandoverReportTab allRows={allRows} />}
       {subTab === 'pengantaran' && <LogistikPengantaran fleet={availableFleet} pegawai={pegawai} />}
       {subTab === 'po' && <LogistikPO fleet={availableFleet} pegawai={pegawai} />}
     </div>
