@@ -26,6 +26,16 @@ export function normStatus(s?: string): string {
   return String(s || '').trim().toLowerCase();
 }
 
+const STATUS_TANPA_PROSES_GUDANG = new Set([
+  'dikirim', 'telah dikirim', 'batal', 'dibatalkan', 'selesai',
+  'belum bayar', 'belum dibayar', 'shipped', 'cancelled', 'canceled', 'completed', 'unpaid',
+]);
+
+/** Status marketplace yang tidak memerlukan tindakan gudang. */
+export function isTanpaProsesGudang(statusPesanan?: string): boolean {
+  return STATUS_TANPA_PROSES_GUDANG.has(normStatus(statusPesanan).replace(/\s+/g, ' '));
+}
+
 /** Apakah statusProses ini berarti "belum diproses" (perlu picking)? case-insensitive. */
 export function isPerluDikirim(statusProses?: string): boolean {
   const sp = normStatus(statusProses);

@@ -14,7 +14,7 @@ import { syncSaldoKeOperasional } from '@/app/lib/saldoMarketplace';
 import { storageGetRaw, setJSON } from '@/app/lib/idbStorage';
 import { ProduksiKardusTab } from '@/app/operasional-gudang/components/ProduksiKardusTab';
 import { playBeep } from '@/app/lib/beep';
-import { kurirBadge, isPerluProses } from '@/app/lib/kurir';
+import { kurirBadge, isPerluProses, isTanpaProsesGudang } from '@/app/lib/kurir';
 import { InstantAlert } from '@/app/components/InstantAlert';
 import { HandoverReportTab } from '@/app/operasional-gudang/components/HandoverReportTab';
 
@@ -313,7 +313,9 @@ function AgregasiDashboard() {
               {f.map(g=>{const k=`${g.noPesanan}||${g.noResi}`;const isExp=expanded.has(k);const urgent=(()=>{const d=new Date(g.sla);return!isNaN(d.getTime())&&(d.getTime()-Date.now())<24*60*60*1000&&(g.statusPesanan==='Perlu Dikirim'||g.statusPesanan==='shipped');})();
                 const rr=allRows.find(r=>r.noPesanan===g.noPesanan&&r.noResi===g.noResi);
                 const sp = workflowByOrder.get(k)?.statusProses;
-                const stage = (sp && WAREHOUSE_STAGE[sp]) || (isPerluProses(g.statusPesanan) ? WAREHOUSE_STAGE['Perlu Dikirim'] : { label: 'Belum tercatat', color: 'bg-slate-100 text-slate-600' });
+                const stage = isTanpaProsesGudang(g.statusPesanan)
+                  ? { label: 'Tidak Perlu Diproses', color: 'bg-slate-100 text-slate-600' }
+                  : (sp && WAREHOUSE_STAGE[sp]) || (isPerluProses(g.statusPesanan) ? WAREHOUSE_STAGE['Perlu Dikirim'] : { label: 'Belum tercatat', color: 'bg-slate-100 text-slate-600' });
                 const statusGdg = <span className={`whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${stage.color}`}>{stage.label}</span>;
                 const saldoBadge=rr?.statusKeuangan==='Masuk Saldo'?<span className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700" title={`Masuk saldo ${rr.tanggalSaldo||''}`}>💰 Saldo</span>:null;
                 return(<React.Fragment key={k}>
