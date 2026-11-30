@@ -42,6 +42,18 @@ function parseRp(val: string): number {
 
 interface GroupedOrder { noPesanan:string;noResi:string;marketplace:string;namaToko:string;statusPesanan:string;sla:string;kurir:string;dibuat:string;items:{sku:string;namaProduk:string;qty:number;harga:number}[];total:number; }
 
+const WAREHOUSE_STAGE: Record<NonNullable<AgregasiRow['statusProses']>, { rank: number; label: string; color: string }> = {
+  'Perlu Dikirim': { rank: 0, label: 'Menunggu Picking', color: 'bg-slate-100 text-slate-600' },
+  Dipicking: { rank: 1, label: 'Picking', color: 'bg-blue-100 text-blue-700' },
+  DiQC: { rank: 2, label: 'QC', color: 'bg-amber-100 text-amber-700' },
+  Dipacking: { rank: 3, label: 'Packing', color: 'bg-indigo-100 text-indigo-700' },
+  DiScanRunner: { rank: 4, label: 'Runner Scan', color: 'bg-cyan-100 text-cyan-700' },
+  PendingPickup: { rank: 4, label: 'Pending Pickup', color: 'bg-orange-100 text-orange-700' },
+  Dikirim: { rank: 5, label: 'Dikirim Gudang', color: 'bg-emerald-100 text-emerald-700' },
+  Dibatalkan: { rank: 6, label: 'Dibatalkan', color: 'bg-red-100 text-red-700' },
+};
+
+
 export default function OperasionalGudangPage() {
   const [tab, setTab] = useState<Tab>('agregasi');
   const { allRows } = useAgregasi();
@@ -194,7 +206,15 @@ function AgregasiDashboard() {
   /* ── Grouping ── */
   const grouped:GroupedOrder[]=[];
   const map=new Map<string,GroupedOrder>();
+  const workflowByOrder = new Map<string, AgregasiRow>();
   for(const o of allRows){
+    const key = `${o.noPesanan}||${o.noResi}`;
+    const current = workflowByOrder.get(key);
+    const rank = o.statusProses ? WAREHOUSE_STAGE[o.statusProses]?.rank ?? -1 : -1;
+    const currentRank = current?.statusProses ? WAREHOUSE_STAGE[current.statusProses]?.rank ?? -1 : -1;
+    if (!current || rank > currentRank || (rank === currentRank && (o.updatedAt ?? 0) > (current.updatedAt ?? 0))) {
+      workflowByOrder.set(key, o);
+    }
     const k=`${o.noPesanan}||${o.noResi}`;
     if(!map.has(k))map.set(k,{noPesanan:o.noPesanan,noResi:o.noResi,marketplace:o.marketplace,namaToko:o.namaToko,statusPesanan:o.statusPesanan,sla:o.sla,kurir:o.kurir,dibuat:o.dibuat,items:[],total:0});
     const g=map.get(k)!;
@@ -241,7 +261,7 @@ function AgregasiDashboard() {
     <div>
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-brand-500 to-brand-300" />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-lg font-bold text-slate-800 sm:text-xl">📊 Dashboard Agregasi Pesanan</h2><p className="mt-1 text-sm text-slate-500">Upload order & picking → status otomatis terupdate.</p></div>
+        <div><h2 className="text-lg font-bold text-slate-800 sm:text-xl">📊 Dashboard Agregasi Pesanan</h2><p className="mt-1 text-sm text-slate-500">Status Marketplace berasal dari upload order. Proses Gudang mengikuti tahapan internal pesanan.</p></div>
         <div className="flex gap-2">
           <label className={`cursor-pointer rounded-xl px-3 py-1.5 text-sm font-semibold text-white transition ${uploading?'bg-slate-400':'bg-emerald-500 hover:bg-emerald-600'}`}>{uploading?'⏳':'📦 Upload Picking'}<input ref={pickingRef} type="file" accept=".xlsx,.xls" onChange={uploadPicking} className="hidden" disabled={uploading} /></label>
           <label className={`cursor-pointer rounded-xl px-3 py-1.5 text-sm font-semibold text-white transition ${uploading?'bg-slate-400':'bg-brand-500 hover:bg-brand-700'}`}>{uploading?'⏳':'📥 Upload Order'}<input ref={fileRef} type="file" accept=".xlsx,.xls" onChange={upload} className="hidden" disabled={uploading} /></label>
@@ -271,7 +291,7 @@ function AgregasiDashboard() {
 
         <div className="mt-4 flex flex-wrap gap-2">
           <select value={filterMp} onChange={e=>setFilterMp(e.target.value)} className="rounded-xl border bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">{marketplaces.map(m=><option key={m} value={m}>{m==='semua'?'🛒 Semua Marketplace':m}</option>)}</select>
-          <select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)} className="rounded-xl border bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">{statuses.map(s=><option key={s} value={s}>{s==='semua'?'📋 Semua Status':s}</option>)}</select>
+          <select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)} className="rounded-xl border bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">{statuses.map(s=><option key={s} value={s}>{s==='semua'?'📋 Semua Status Marketplace':s}</option>)}</select>
           <select value={filterTgl} onChange={e=>setFilterTgl(e.target.value)} className="rounded-xl border bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
             <option value="semua">📅 Semua Tanggal</option>
             {perTanggal.map(([d, n]) => <option key={d} value={d}>{d} — {n} pesanan</option>)}
@@ -288,12 +308,13 @@ function AgregasiDashboard() {
 
         <div className="mt-3 overflow-x-auto rounded-xl border border-slate-100">
           <table className="w-full text-left text-xs">
-            <thead><tr className="bg-brand-50 text-xs uppercase text-brand-500">{['MP / Toko','No. Pesanan','Resi','Item','Total','Kurir','SLA','Status','Gudang'].map(c=><th key={c} className="px-2 py-3 font-semibold whitespace-nowrap">{c}</th>)}</tr></thead>
+            <thead><tr className="bg-brand-50 text-xs uppercase text-brand-500">{['MP / Toko','No. Pesanan','Resi','Item','Total','Kurir','SLA','Status Marketplace','Proses Gudang'].map(c=><th key={c} className="px-2 py-3 font-semibold whitespace-nowrap">{c}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-50 bg-white">
               {f.map(g=>{const k=`${g.noPesanan}||${g.noResi}`;const isExp=expanded.has(k);const urgent=(()=>{const d=new Date(g.sla);return!isNaN(d.getTime())&&(d.getTime()-Date.now())<24*60*60*1000&&(g.statusPesanan==='Perlu Dikirim'||g.statusPesanan==='shipped');})();
                 const rr=allRows.find(r=>r.noPesanan===g.noPesanan&&r.noResi===g.noResi);
-                const sp=rr?.statusProses;
-                const statusGdg=sp==='Dipicking'?<span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">📋 Picking</span>:sp==='DiQC'?<span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">🔍 QC</span>:sp==='Dipacking'?<span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">📦 Packing</span>:sp==='Dikirim'?<span className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-700">🚚 Dikirim</span>:<span className="text-[10px] text-slate-300">-</span>;
+                const sp = workflowByOrder.get(k)?.statusProses;
+                const stage = (sp && WAREHOUSE_STAGE[sp]) || (isPerluProses(g.statusPesanan) ? WAREHOUSE_STAGE['Perlu Dikirim'] : { label: 'Belum tercatat', color: 'bg-slate-100 text-slate-600' });
+                const statusGdg = <span className={`whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${stage.color}`}>{stage.label}</span>;
                 const saldoBadge=rr?.statusKeuangan==='Masuk Saldo'?<span className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700" title={`Masuk saldo ${rr.tanggalSaldo||''}`}>💰 Saldo</span>:null;
                 return(<React.Fragment key={k}>
                   <tr className={`cursor-pointer transition ${urgent?'bg-red-50/40':'hover:bg-brand-50/30'}`} onClick={()=>toggle(k)}>
