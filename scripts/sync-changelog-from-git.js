@@ -110,7 +110,6 @@ async function main() {
   const latest = commits[commits.length - 1].hash;
   writeMarker(latest);
   console.log(`✅ Changelog otomatis: ${added} commit baru dicatat (marker → ${latest.slice(0, 7)})`);
-  await pool.end();
 }
 
 main().catch(e => { console.error(e.message); process.exit(1); });
