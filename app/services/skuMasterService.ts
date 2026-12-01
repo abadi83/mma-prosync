@@ -1,6 +1,7 @@
 import { query, queryRow } from '@/lib/db';
 
 export interface SkuItem {
+  createdAt?: string;
   id: string; sku: string; nama: string; grade: string; kodeSupplierVarian: string;
   statusEditGambar: string; statusUploadToko: string; supplier: string; kategori: string;
   satuan: string; hargaModalLama: number; hargaBaru: number; hargaJual: number;
@@ -13,13 +14,14 @@ export interface SkuItem {
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
 
-const SELECT_SQL = `SELECT id, sku, nama, grade, kode_supplier_varian, status_edit_gambar, status_upload_toko,
+const SELECT_SQL = `SELECT id, created_at, sku, nama, grade, kode_supplier_varian, status_edit_gambar, status_upload_toko,
   supplier, kategori, satuan, harga_modal_lama, harga_beli_baru, harga_jual, diskon_persen, harga_diskon, stok, min_stok, aktif, perubahan_harga_beli,
   video_konten, gambar_toko, paket_besar, COALESCE(parent_sku,'') AS parent_sku, tipe_stok
   FROM sku_master`;
 
 function mapRow(row: any): SkuItem {
   return {
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined,
     id: row.id, sku: row.sku, nama: row.nama, grade: row.grade || '', kodeSupplierVarian: row.kode_supplier_varian || '',
     statusEditGambar: row.status_edit_gambar || '', statusUploadToko: row.status_upload_toko || '', supplier: row.supplier || '',
     kategori: row.kategori || '', satuan: row.satuan || 'pcs', hargaModalLama: row.harga_modal_lama || 0,

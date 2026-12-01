@@ -97,6 +97,8 @@ async function processSkuGambar(file: File): Promise<string> {
 export function SkuTab() {
   const { skus, setSkus } = useSkus();
   const [search, setSearch] = useState('');
+  const [urutan, setUrutan] = useState('terbaru');
+  const [relasiFilter, setRelasiFilter] = useState('semua');
   const [hppFilter, setHppFilter] = useState<'semua' | 'tanpa-hpp' | 'tanpa-hj'>('semua');
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -220,15 +222,6 @@ export function SkuTab() {
     setGambarLoading(false);
   };
 
-  const filtered = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    let list = skus;
-    if (q) list = list.filter(i => i.nama.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q));
-    if (hppFilter === 'tanpa-hpp') list = list.filter(i => !i.hargaBaru || i.hargaBaru <= 0);
-    if (hppFilter === 'tanpa-hj') list = list.filter(i => !i.hargaJual || i.hargaJual <= 0);
-    return list;
-  }, [skus, search, hppFilter]);
-
   // 🔗 Relasi SKU induk <-> varian: klasifikasi status tiap SKU untuk badge di tabel.
   //    - 'induk'  : SKU ini menjadi induk (ada varian yang menginduk ke dia)
   //    - 'varian' : SKU ini varian yang share stok (menginduk ke induk)
@@ -249,6 +242,18 @@ export function SkuTab() {
     }
     return map;
   }, [skus]);
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase().trim();
+    let list = skus;
+    if (q) list = list.filter(i => i.nama.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q));
+    if (hppFilter === 'tanpa-hpp') list = list.filter(i => !i.hargaBaru || i.hargaBaru <= 0);
+    if (hppFilter === 'tanpa-hj') list = list.filter(i => !i.hargaJual || i.hargaJual <= 0);
+    if (relasiFilter !== 'semua') list = list.filter(i => relasiInduk.get(i.sku)?.status === relasiFilter);
+    const timestamp = (i: SkuItem) => Date.parse(i.createdAt || '') || 0;
+    return [...list].sort((a, b) =>
+      (urutan === 'terbaru' ? timestamp(b) - timestamp(a) : 0) || a.nama.localeCompare(b.nama) || a.sku.localeCompare(b.sku));
+  }, [skus, search, hppFilter, relasiFilter, relasiInduk, urutan]);
 
   // ⚠️ Jumlah SKU yang belum punya HPP (Harga Beli/Baru) — biar user/pegawai tahu harus ngelengkapi apa
   const tanpaHppCount = useMemo(() => skus.filter(s => !s.hargaBaru || s.hargaBaru <= 0).length, [skus]);
@@ -366,13 +371,14 @@ export function SkuTab() {
     try {
       if (editId) {
         await fetch('/api/sku-master', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editId, ...item }) });
-        setSkus(prev => prev.map(x => x.id === editId ? { ...item, id: editId } : x));
+        setSkus(prev => prev.map(x => x.id === editId ? { ...x, ...item, id: editId } : x));
       } else {
         const res = await fetch('/api/sku-master', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) });
         const json = await res.json();
         if (!res.ok || json.error) { setFerr(json.error || 'Gagal menyimpan ke server.'); return; }
         const newItem = json.item || { ...item, id: `tmp-${Date.now()}` };
         setSkus(prev => [newItem, ...prev.filter(x => x.sku !== newItem.sku)]);
+        setPage(1);
       }
     } catch (err: any) {
       setFerr('Gagal menyimpan ke server: ' + (err?.message || 'koneksi gagal'));
@@ -515,6 +521,7 @@ export function SkuTab() {
       }
 
       // ── Rekam aktivitas upload (untuk KPI) ──
+      if (inserted > 0) setPage(1);
       recordAktivitas([{ aksi: 'upload', sku: '', nama: '', detail: { fileName: file.name, mode: upsertMode, inserted, updated, skipped } }]);
 
       if (typeof window !== 'undefined') {
@@ -574,6 +581,16 @@ export function SkuTab() {
         <div><h2 className="text-lg font-bold text-slate-800 sm:text-xl">📦 Master SKU</h2><p className="text-sm text-slate-500">{filtered.length} dari {skus.length} SKU{tanpaHppCount > 0 && <span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">⚠️ {tanpaHppCount} tanpa HPP</span>}</p></div>
         <div className="flex gap-2 flex-wrap">
           <input type="text" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="🔍 Cari SKU / Nama..." className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none sm:max-w-[180px]" />
+          <select aria-label="Urutan SKU" value={urutan} onChange={e => { setUrutan(e.target.value); setPage(1); }} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600">
+            <option value="terbaru">Terbaru ditambahkan</option>
+            <option value="nama">Nama A-Z</option>
+          </select>
+          <select aria-label="Filter relasi SKU" value={relasiFilter} onChange={e => { setRelasiFilter(e.target.value); setPage(1); }} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600">
+            <option value="semua">Semua Relasi SKU</option>
+            <option value="induk">SKU Induk</option>
+            <option value="varian">Varian (ikut stok induk)</option>
+            <option value="mandiri">SKU Mandiri</option>
+          </select>
           <select value={hppFilter} onChange={e => { setHppFilter(e.target.value as 'semua' | 'tanpa-hpp' | 'tanpa-hj'); setPage(1); }} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 focus:border-brand-500 focus:outline-none" title="Filter Harga">
             <option value="semua">Semua Harga</option>
             <option value="tanpa-hpp">⚠️ Tanpa HPP (Harga Beli)</option>
@@ -755,7 +772,7 @@ export function SkuTab() {
             <th className="px-1.5 py-2 font-semibold w-[56px]">Aksi</th>
           </tr></thead>
           <tbody className="divide-y divide-slate-50 bg-white">
-            {paginated.length === 0 ? <tr><td colSpan={15} className="py-10 text-center text-slate-400">{hppFilter !== 'semua' ? 'Tidak ada SKU yang cocok dengan filter ini. 🎉' : 'Tidak ada SKU. Upload file Excel atau tambah manual.'}</td></tr>
+            {paginated.length === 0 ? <tr><td colSpan={15} className="py-10 text-center text-slate-400">{skus.length > 0 ? 'Tidak ada SKU yang cocok dengan filter ini. 🎉' : 'Tidak ada SKU. Upload file Excel atau tambah manual.'}</td></tr>
               : paginated.map((item, i) => (<tr
                 key={item.id}
                 className={`${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'} ${item.stok < item.minStok ? 'border-l-4 border-l-red-400' : ''} cursor-pointer hover:bg-brand-50/50`}

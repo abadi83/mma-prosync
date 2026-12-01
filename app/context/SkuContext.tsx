@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { resolveSkuStok } from '@/app/lib/skuParent';
 
 export interface SkuItem {
+  createdAt?: string;
   id: string; sku: string; nama: string; grade: string; kodeSupplierVarian: string;
   statusEditGambar: string; statusUploadToko: string; supplier: string; kategori: string;
   satuan: string; hargaModalLama: number; hargaBaru: number; hargaJual: number;

@@ -55,25 +55,17 @@ async function main() {
   // Ambil log terbaru (max 50) dengan format: hash<NUL>subject<NUL>body
   const fmt = '%H%x00%s%x00%b';
   const args = marker
-    ? ['log', `${marker}..HEAD`, `--pretty=format:${fmt}`, '--no-merges']
-    : ['log', '-50', `--pretty=format:${fmt}`, '--no-merges'];
+    ? ['log', `${marker}..HEAD`, `--pretty=format:${fmt}`, '-z', '--no-merges']
+    : ['log', '-50', `--pretty=format:${fmt}`, '-z', '--no-merges'];
 
-  let out = '';
-  try {
-    out = execFileSync('git', args, { cwd: repo, encoding: 'utf-8' });
-  } catch {
-    console.log('Tidak ada commit baru untuk dicatat.');
-    return;
+  const out = execFileSync('git', args, { cwd: repo, encoding: 'utf-8' });
+
+  const fields = out.split('\x00');
+  const commits = [];
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const [hash, subject, body] = fields.slice(i, i + 3);
+    if (hash && subject) commits.push({ hash, subject, body: body.trim() });
   }
-
-  const commits = out.split('\n').filter(Boolean).map(line => {
-    const [hash, subject, ...bodyParts] = line.split('\x00');
-    return {
-      hash: (hash || '').trim(),
-      subject: (subject || '').trim(),
-      body: (bodyParts.join('\x00') || '').trim(),
-    };
-  }).filter(c => c.hash && c.subject);
 
   if (commits.length === 0) {
     console.log('Tidak ada commit baru untuk dicatat.');
@@ -86,6 +78,7 @@ async function main() {
 
   const pool = createPool();
   let added = 0;
+  let failed = 0;
   for (const c of commits.reverse()) { // urutkan lama → baru agar tampil rapi
     const judul = stripPrefix(c.subject).slice(0, 255) || c.subject;
     const tipe = classify(c.subject);
@@ -105,9 +98,13 @@ async function main() {
         added++;
       }
     } catch (e) {
+      failed++;
       console.error(`Gagal catat ${c.hash}:`, e.message);
     }
   }
+
+  await pool.end();
+  if (failed) throw new Error('Sinkronisasi changelog belum selesai; jalankan ulang.');
 
   // Tulis marker = hash commit terbaru yang sudah diproses
   const latest = commits[commits.length - 1].hash;
