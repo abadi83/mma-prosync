@@ -1,4 +1,6 @@
 'use client';
+
+import { chooseAttendanceMatch } from '@/app/lib/attendanceMatch';
 import { todayLocal } from '@/app/lib/dateLocal';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
@@ -161,7 +163,7 @@ interface Props {
 /* ═══════════════════════════════════════════════════════════════════ */
 export default function FaceAttendance({ pegawai, isAdmin = true }: Props) {
   const [mode, setMode] = useState<'menu' | 'register' | 'absensi' | 'riwayat'>('menu');
-  const [selectedPegawai, setSelectedPegawai] = useState(pegawai[0]?.id || '');
+  const [selectedPegawai, setSelectedPegawai] = useState('');
 
   // Jika bukan admin dan masuk ke register, redirect ke menu
   if (!isAdmin && mode === 'register') setMode('menu');
@@ -202,6 +204,7 @@ export default function FaceAttendance({ pegawai, isAdmin = true }: Props) {
 
       {mode === 'register' && (
         <FaceRegister
+          key={selectedPegawai}
           pegawai={pegawai}
           selectedPegawai={selectedPegawai}
           onSelectPegawai={setSelectedPegawai}
@@ -292,10 +295,11 @@ function FaceRegister({ pegawai, selectedPegawai, onSelectPegawai, onBack }: {
     setState('capturing');
 
     // Detect face & get descriptor
-    const detection = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+    const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptors();
+    const detection = detections.length === 1 ? detections[0] : null;
 
     if (!detection) {
-      setError('Wajah tidak terdeteksi. Pastikan wajah terlihat jelas di kamera.');
+      setError('Pastikan tepat satu wajah terlihat jelas di kamera.');
       setState('ready');
       return;
     }
@@ -317,6 +321,8 @@ function FaceRegister({ pegawai, selectedPegawai, onSelectPegawai, onBack }: {
       setError('Ambil minimal 1 foto wajah terlebih dahulu.');
       return;
     }
+
+    if (!window.confirm(`Simpan wajah untuk ${selected.nama} (NIK ${selected.nik})?`)) return;
 
     // Average descriptors
     const avgDescriptor = new Float32Array(128);
@@ -365,8 +371,9 @@ function FaceRegister({ pegawai, selectedPegawai, onSelectPegawai, onBack }: {
       {/* Pilih Pegawai */}
       <div className="mb-4">
         <label className="text-xs font-semibold text-slate-600 block mb-1">Pegawai</label>
-        <select value={selectedPegawai} onChange={e => { onSelectPegawai(e.target.value); stopCamera(); setState('init'); }}
+        <select disabled={state === 'loading' || state === 'capturing'} value={selectedPegawai} onChange={e => { onSelectPegawai(e.target.value); stopCamera(); setState('init'); }}
           className="w-full rounded-xl border px-3 py-2 text-sm font-semibold text-slate-700 focus:border-purple-500 focus:outline-none">
+          <option value="">Pilih pegawai</option>
           {pegawai.map(p => <option key={p.id} value={p.id}>{p.nama} ({p.nik})</option>)}
         </select>
       </div>
@@ -386,7 +393,7 @@ function FaceRegister({ pegawai, selectedPegawai, onSelectPegawai, onBack }: {
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
         {state === 'init' && (
           <div className="absolute inset-0 flex items-center justify-center bg-slate-900/50">
-            <button onClick={startCamera} className="rounded-xl bg-purple-500 px-6 py-3 text-white font-bold hover:bg-purple-600 transition">
+            <button disabled={!selected} onClick={startCamera} className="rounded-xl bg-purple-500 px-6 py-3 text-white font-bold hover:bg-purple-600 transition">
               📸 Buka Kamera
             </button>
           </div>
@@ -484,7 +491,8 @@ function FaceAbsensi({ pegawai, onBack }: {
     setError('');
 
     // Cek apakah wajah sudah terdaftar
-    const faces = loadFaceData();
+    const allowed = new Map(pegawai.map(p => [p.id, p]));
+    const faces = loadFaceData().filter(f => allowed.has(f.pegawaiId));
     if (faces.length === 0) {
       setError('Belum ada data wajah terdaftar. Silakan daftarkan wajah terlebih dahulu.');
       setState('error');
@@ -529,22 +537,21 @@ function FaceAbsensi({ pegawai, onBack }: {
       setState('ready');
 
       // Auto-scan setelah 1 detik
-      setTimeout(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      {
         if (!videoRef.current) return;
         setState('scanning');
 
-        const detection = await faceapi.detectSingleFace(videoRef.current, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+        const detections = await faceapi.detectAllFaces(videoRef.current, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptors();
+        if (!videoRef.current) return;
+        const detection = detections.length === 1 ? detections[0] : null;
 
         if (!detection) {
           stopCamera();
-          setError('Wajah tidak terdeteksi. Pastikan wajah terlihat jelas.');
+          setError('Pastikan tepat satu wajah terlihat jelas di kamera.');
           setState('error');
           return;
         }
-
-        const labeledDescriptors = faces.map(f => new faceapi.LabeledFaceDescriptors(f.nama, [new Float32Array(f.descriptor)]));
-        const faceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.6);
-        const bestMatch = faceMatcher.findBestMatch(detection.descriptor);
 
         if (canvasRef.current && videoRef.current) {
           const canvas = canvasRef.current;
@@ -561,28 +568,24 @@ function FaceAbsensi({ pegawai, onBack }: {
 
         stopCamera();
 
-        const confidence = Math.round((1 - bestMatch.distance) * 100);
-
-        if (bestMatch.label === 'unknown' || confidence < 50) {
-          setError(`Wajah tidak dikenali (confidence: ${confidence}%). Pastikan Anda sudah mendaftarkan wajah.`);
+        const match = chooseAttendanceMatch(faces.map(face => ({
+          id: face.pegawaiId,
+          distance: faceapi.euclideanDistance(detection.descriptor, new Float32Array(face.descriptor)) as number,
+        })));
+        const matchedFace = match ? allowed.get(match.id) : undefined;
+        if (!match || !matchedFace) {
+          setError('Wajah tidak dikenali atau hasilnya ambigu. Coba lagi dengan pencahayaan yang baik.');
           setState('error');
           return;
         }
-
+        const confidence = Math.round((1 - match.distance) * 100);
         const jam = new Date().toLocaleTimeString('id-ID');
-        const matchedFace = faces.find(f => f.nama === bestMatch.label);
-
-        if (!matchedFace) {
-          setError('Wajah dikenali tetapi data pegawai tidak ditemukan. Hubungi admin.');
-          setState('error');
-          return;
-        }
 
         // Validasi per orang yang dikenali (bukan per pegawai terpilih)
         const today = todayLocal();
         const todayAll = loadAbsensiFace().filter(r => r.tanggal === today);
-        const myMasuk = todayAll.find(r => r.pegawaiId === matchedFace.pegawaiId && r.jenis === 'masuk');
-        const myPulang = todayAll.find(r => r.pegawaiId === matchedFace.pegawaiId && r.jenis === 'pulang');
+        const myMasuk = todayAll.find(r => r.pegawaiId === matchedFace.id && r.jenis === 'masuk');
+        const myPulang = todayAll.find(r => r.pegawaiId === matchedFace.id && r.jenis === 'pulang');
         if (jenis === 'masuk' && myMasuk) {
           setError(`Anda sudah absen MASUK hari ini jam ${myMasuk.jam}.`);
           setState('error');
@@ -603,7 +606,7 @@ function FaceAbsensi({ pegawai, onBack }: {
         const records = loadAbsensiFace();
         records.unshift({
           id: `face-${Date.now()}`,
-          pegawaiId: matchedFace.pegawaiId,
+          pegawaiId: matchedFace.id,
           nama: matchedFace.nama,
           nik: matchedFace.nik,
           tanggal: today,
@@ -618,21 +621,21 @@ function FaceAbsensi({ pegawai, onBack }: {
         setTodayRecords(saved.filter(r => r.tanggal === today));
 
         setResult({
-          nama: bestMatch.label,
+          nama: matchedFace.nama,
           confidence,
           jam,
           jenis,
           lokasi: geoPos!,
         });
         setState('success');
-      }, 1500);
+      }
 
     } catch (e: any) {
       stopCamera();
       setError(e.message || 'Gagal mengakses kamera');
       setState('error');
     }
-  }, []);
+  }, [pegawai]);
 
   const stopCamera = () => {
     if (streamRef.current) {
