@@ -775,6 +775,14 @@ function PembayaranTab() {
     return payments.filter(p => !payIds.has(p.id) && !poIds.has(p.noPO));
   }, [payments, tombs]);
 
+  const recordedByPo = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const payment of paymentsAktif) {
+      totals.set(payment.noPO, (totals.get(payment.noPO) ?? 0) + payment.jumlahDibayar);
+    }
+    return totals;
+  }, [paymentsAktif]);
+
   // Group by noPO
   interface PoGroup { noPO: string; supplierId: string; supplierNama: string; items: HppPurchase[]; total: number; dibayar: number; sisa: number; lunas: boolean; jatuhTempo: string; metodeBayar: MetodeBayar; petugasLogistik: string; dibayarKePetugas: boolean; dikoreksi: boolean; koreksiPada: string; hasFoto: boolean; fotoBase64?: string; }
   const poGroups = useMemo(() => {
@@ -786,8 +794,6 @@ function PembayaranTab() {
       g.items.push(p);
       g.total += p.total;
       g.dibayar += p.dibayar;
-      g.sisa += p.sisaTagihan;
-      if (!p.lunas) g.lunas = false;
       if (p.dikoreksi) { g.dikoreksi = true; if (!g.koreksiPada && p.koreksiPada) g.koreksiPada = p.koreksiPada; }
       if (p.fotoBase64 && !g.hasFoto) { g.hasFoto = true; g.fotoBase64 = p.fotoBase64; }
       if (p.jatuhTempo && (!g.jatuhTempo || p.jatuhTempo < g.jatuhTempo)) g.jatuhTempo = p.jatuhTempo;
@@ -795,15 +801,29 @@ function PembayaranTab() {
       if (!p.dibayarKePetugas) g.dibayarKePetugas = false;
       map.set(p.noPO, g);
     }
+    for (const g of map.values()) {
+      const recorded = recordedByPo.get(g.noPO) ?? 0;
+      g.sisa = paymentRemaining(g.total, g.dibayar, recorded);
+      g.dibayar = Math.max(g.dibayar, recorded);
+      g.lunas = g.sisa === 0;
+    }
     return Array.from(map.values()).sort((a,b) => b.noPO.localeCompare(a.noPO));
-  }, [hppData, tombs]);
+  }, [hppData, tombs, recordedByPo]);
 
   const today = new Date().toISOString().slice(0,10);
+  // Normalisasi hanya untuk pencarian; nomor PO asli tetap dipakai untuk pembayaran.
+  const normalizeSearch = (value: string) => value.normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(/\s*[\u2010-\u2015\u2212-]\s*/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const query = normalizeSearch(search);
   const filtered = poGroups.filter(g => {
     if (filterStatus==='belum' && g.lunas) return false;
     if (filterStatus==='jatuhTempo' && (g.lunas || !g.jatuhTempo || g.jatuhTempo>today)) return false;
     if (filterSupplier && g.supplierId!==filterSupplier) return false;
-    if (search && !g.noPO.toLowerCase().includes(search.toLowerCase()) && !g.supplierNama.toLowerCase().includes(search.toLowerCase())) return false;
+    if (query && !normalizeSearch(g.noPO).includes(query) && !normalizeSearch(g.supplierNama).includes(query)) return false;
     return true;
   });
 
