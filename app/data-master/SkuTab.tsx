@@ -3,6 +3,7 @@ import { todayLocal } from '@/app/lib/dateLocal';
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import * as XLSX from 'xlsx';
+import { buildSkuWorkbook } from './skuExport';
 import { useSkus, type SkuItem } from '@/app/context/SkuContext';
 import { deteksiParentSku, resolveSkuStok } from '@/app/lib/skuParent';
 import { hitungHargaWeb, hitungHargaReseller, type HargaKanalSettings } from '@/app/lib/hargaKanal';
@@ -442,6 +443,16 @@ export function SkuTab() {
 
   const [upsertMode, setUpsertMode] = useState<'insert' | 'upsert'>('upsert');
 
+  const downloadAllSku = () => {
+    if (!skus.length) return;
+    setFerr('');
+    try {
+      XLSX.writeFile(buildSkuWorkbook(skus), `Master-SKU-${new Date().toISOString().slice(0, 10)}.xlsx`, { compression: true });
+    } catch {
+      setFerr('Gagal mengunduh Master SKU. Silakan coba lagi.');
+    }
+  };
+
   const uploadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]; if (!file) return;
     setUploading(true); setFerr('');
@@ -597,6 +608,7 @@ export function SkuTab() {
             <option value="tanpa-hj">💰 Tanpa Harga Jual</option>
           </select>
           <button onClick={openAdd} className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700">+ Tambah</button>
+          <button type="button" onClick={downloadAllSku} disabled={!skus.length} className="rounded-xl border border-emerald-200 bg-white px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">Download Semua SKU (Excel)</button>
           <select value={upsertMode} onChange={e => setUpsertMode(e.target.value as 'insert' | 'upsert')} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 focus:border-brand-500 focus:outline-none" title="Mode Upload">
             <option value="upsert">🔄 Upsert</option>
             <option value="insert">➕ Insert Only</option>
