@@ -53,7 +53,16 @@ describe('idbStorage — key besar di IndexedDB', () => {
     expect(data?.[0].sku).toBe('A');
   });
 
-  it('BIG_KEYS berisi dua key berukuran besar', () => {
+  it('memindahkan salinan arsip bukti bayar tanpa kehilangan entri', async () => {
+    const key = 'mma_bukti_bayar';
+    const original = JSON.stringify([{ id: 'bukti-1' }]);
+    localStorage.setItem(key, original);
+    expect(await storageGetRaw(key)).toBe(original);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(await storageGetRaw(key)).toBe(original);
+  });
+
+  it('BIG_KEYS mencakup key berukuran besar', () => {
     expect(BIG_KEYS.has('mma_hpp_purchases')).toBe(true);
     expect(BIG_KEYS.has('mma_sku_data')).toBe(true);
     expect(BIG_KEYS.has('mma_modal')).toBe(false);

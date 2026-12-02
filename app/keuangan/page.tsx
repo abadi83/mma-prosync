@@ -1771,13 +1771,15 @@ function ArsipBuktiTab() {
     });
   }, [buktiList, search]);
 
-  const handleDelete = (id: string) => {
-    // Karena useLocalStorage immutable dari komponen ini, kita bypass dengan update langsung
+  const handleDelete = async (id: string) => {
     try {
-      const raw = localStorage.getItem(BUKTI_STORAGE);
+      const raw = await storageGetRaw(BUKTI_STORAGE);
       const list: BuktiBayar[] = raw ? JSON.parse(raw) : [];
       const updated = list.filter(b => b.id !== id);
-      localStorage.setItem(BUKTI_STORAGE, JSON.stringify(updated));
+      if (!await setJSON(BUKTI_STORAGE, updated)) {
+        window.alert('Bukti bayar tidak bisa dihapus dari penyimpanan browser.');
+        return;
+      }
       // Force re-render by reloading — sederhana untuk prototype
       window.location.reload();
     } catch { /* fallback */ }

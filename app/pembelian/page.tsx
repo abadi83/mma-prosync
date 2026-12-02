@@ -2006,9 +2006,9 @@ function ArsipTab() {
   // Bukti bayar dari Keuangan — bisa dilihat di sini tanpa pindah modul
   const [buktiLightbox, setBuktiLightbox] = useState<BuktiBayar | null>(null);
   useEffect(() => {
-    const reload = () => {
+    const reload = async () => {
       try {
-        const raw = localStorage.getItem('mma_bukti_bayar');
+        const raw = await storageGetRaw('mma_bukti_bayar');
         if (raw) setBuktiList(JSON.parse(raw));
       } catch {}
     };

@@ -11,7 +11,7 @@
  * dirty-tracker GlobalSyncProvider tetap tahu key itu berubah.
  */
 
-export const BIG_KEYS = new Set(['mma_hpp_purchases', 'mma_sku_data']);
+export const BIG_KEYS = new Set(['mma_hpp_purchases', 'mma_sku_data', 'mma_bukti_bayar']);
 
 const IDB_NAME = 'mma-prosync-idb';
 const IDB_STORE = 'kv';
