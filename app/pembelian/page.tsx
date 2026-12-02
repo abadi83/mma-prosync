@@ -9,7 +9,8 @@ import InvoiceExport, { type InvoicePOData, type InvoicePOItem, InvoicePreview }
 import KoreksiPOTab from '@/app/pembelian/components/KoreksiPOTab';
 import { useSuppliers } from '@/app/hooks/useSuppliers';
 import { recordActivity } from '@/app/lib/recordActivity';
-import { addTombstones } from '@/app/lib/tombstones';
+import { addTombstones, applyTombstones, readTombstones } from '@/app/lib/tombstones';
+import { paymentRemaining } from '@/app/lib/paymentGuard';
 import { useSyncedStorage } from '@/app/hooks/useSyncedStorage';
 import { storageGetRaw, setJSON } from '@/app/lib/idbStorage';
 import type { BuktiBayar } from '@/app/types';
@@ -2202,6 +2203,27 @@ function ArsipTab() {
     alert(`🗑️ PO ${noPO} dihapus permanen.\nTidak akan muncul lagi di Arsip Invoice, Keuangan & semua perangkat.`);
   };
 
+  const [paymentHistory] = useLocalStorage<{ id: string; noPO: string; jumlahDibayar: number }[]>('mma_payment_history', []);
+  const [archiveTombstones, setArchiveTombstones] = useState<ReturnType<typeof readTombstones>>([]);
+  useEffect(() => {
+    const refresh = () => setArchiveTombstones(readTombstones());
+    refresh();
+    window.addEventListener('storage', refresh);
+    window.addEventListener('tombstones-updated', refresh);
+    return () => {
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('tombstones-updated', refresh);
+    };
+  }, []);
+
+  const recordedByPo = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const payment of applyTombstones('mma_payment_history', paymentHistory, archiveTombstones) as typeof paymentHistory) {
+      totals.set(payment.noPO, (totals.get(payment.noPO) ?? 0) + payment.jumlahDibayar);
+    }
+    return totals;
+  }, [paymentHistory, archiveTombstones]);
+
   // Group purchases by noPO
   interface PoGroupArchived {
     noPO: string;
@@ -2242,8 +2264,6 @@ function ArsipTab() {
       g.items.push(p);
       g.total += p.total;
       g.dibayar += p.dibayar;
-      g.sisa += p.sisaTagihan;
-      if (!p.lunas) g.lunas = false;
       if (p.jatuhTempo && (!g.jatuhTempo || p.jatuhTempo < g.jatuhTempo)) g.jatuhTempo = p.jatuhTempo;
       const fl = p.fotoBase64List?.length ? p.fotoBase64List : (p.fotoBase64 ? [p.fotoBase64] : []);
       for (const f of fl) if (f && !g.fotoList.includes(f)) g.fotoList.push(f);
@@ -2251,8 +2271,14 @@ function ArsipTab() {
       if (p.tanggal < g.tanggal) g.tanggal = p.tanggal;
       map.set(p.noPO, g);
     }
+    for (const g of map.values()) {
+      const recorded = recordedByPo.get(g.noPO) ?? 0;
+      g.sisa = paymentRemaining(g.total, g.dibayar, recorded);
+      g.dibayar = Math.max(g.dibayar, recorded);
+      g.lunas = g.sisa === 0;
+    }
     return Array.from(map.values()).sort((a, b) => b.noPO.localeCompare(a.noPO));
-  }, [purchases]);
+  }, [purchases, recordedByPo]);
 
   const filtered = useMemo(() => {
     return poGroups.filter(g => {
