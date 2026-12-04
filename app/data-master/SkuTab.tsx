@@ -4,6 +4,7 @@ import { todayLocal } from '@/app/lib/dateLocal';
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { buildSkuWorkbook } from './skuExport';
+import { fetchSkuImage } from './skuImageUrl';
 import { useSkus, type SkuItem } from '@/app/context/SkuContext';
 import { deteksiParentSku, resolveSkuStok } from '@/app/lib/skuParent';
 import { hitungHargaWeb, hitungHargaReseller, type HargaKanalSettings } from '@/app/lib/hargaKanal';
@@ -123,6 +124,7 @@ export function SkuTab() {
   const hargaDiskonManual = useRef(false);
 
   /* ── Foto SKU (compress + background dihapus otomatis) ── */
+  const [fotoUrl, setFotoUrl] = useState('');
   const [foto, setFoto] = useState('');
   const [fotoDirty, setFotoDirty] = useState(false);
   const [gambarLoading, setGambarLoading] = useState(false);
@@ -207,6 +209,24 @@ export function SkuTab() {
     setFerr('');
   };
 
+  const ambilFotoUrl = async () => {
+    if (gambarLoading || !fotoUrl.trim()) return;
+    setFerr('');
+    setGambarLoading(true);
+    try {
+      const file = await fetchSkuImage(fotoUrl);
+      const bitmap = await createImageBitmap(file);
+      bitmap.close();
+      setFoto(await processSkuGambar(file));
+      setFotoDirty(true);
+      setFotoUrl('');
+    } catch (err) {
+      setFerr(err instanceof Error ? err.message : 'Gagal memproses gambar dari URL.');
+    } finally {
+      setGambarLoading(false);
+    }
+  };
+
   /* ── Pilih & proses foto SKU ── */
   const onPilihGambar = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -280,7 +300,7 @@ export function SkuTab() {
   const [hoverImg, setHoverImg] = useState<{ src: string; nama: string; x: number; y: number } | null>(null);
 
   useEffect(() => {
-    const ids = paginated.map(p => p.id).filter(Boolean);
+    const ids = paginated.map(p => p.sku).filter(Boolean);
     if (ids.length === 0) return;
     let active = true;
     (async () => {
@@ -302,8 +322,9 @@ export function SkuTab() {
   const goPage = (p: number) => setPage(Math.max(1, Math.min(totalPages, p)));
 
   const blank = () => ({ sku: '', nama: '', grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '', supplier: '', kategori: '', satuan: 'pcs', hargaModalLama: '', hargaBaru: '', hargaJual: '', diskonPersen: '', hargaDiskon: '', minStok: '', aktif: 1, videoKonten: false, gambarToko: '', paketBesar: false, parentSku: '', tipeStok: 'mandiri' });
-  const openAdd = () => { setF(blank()); setFerr(''); setShowForm(true); setEditId(null); hargaBaruManual.current = false; hargaDiskonManual.current = false; setFoto(''); setFotoDirty(false); };
+  const openAdd = () => { setFotoUrl(''); setF(blank()); setFerr(''); setShowForm(true); setEditId(null); hargaBaruManual.current = false; hargaDiskonManual.current = false; setFoto(''); setFotoDirty(false); };
   const openEdit = async (i: SkuItem) => {
+    setFotoUrl('');
     setF({ sku: i.sku, nama: i.nama, grade: i.grade, kodeSupplierVarian: i.kodeSupplierVarian, statusEditGambar: i.statusEditGambar, statusUploadToko: i.statusUploadToko, supplier: i.supplier, kategori: i.kategori, satuan: i.satuan, hargaModalLama: i.hargaModalLama ? String(i.hargaModalLama) : '', hargaBaru: String(i.hargaBaru), hargaJual: String(i.hargaJual), diskonPersen: i.diskonPersen ? String(i.diskonPersen) : '', hargaDiskon: i.hargaDiskon ? String(i.hargaDiskon) : '', minStok: String(i.minStok), aktif: i.aktif, videoKonten: !!i.videoKonten, gambarToko: i.gambarToko || '', paketBesar: !!i.paketBesar, parentSku: i.parentSku || '', tipeStok: i.tipeStok === 'share' ? 'share' : 'mandiri' });
     setFerr(''); setEditId(i.id); setShowForm(true); hargaDiskonManual.current = false;
     // Muat foto existing
@@ -337,6 +358,7 @@ export function SkuTab() {
   };
 
   const save = async () => {
+    if (gambarLoading) return;
     if (!f.sku || !f.nama) { setFerr('SKU dan Nama wajib diisi.'); return; }
     const hargaBaruFinal = +f.hargaBaru || +f.hargaModalLama || 0;
     const hargaModalFinal = +f.hargaModalLama || 0;
@@ -641,11 +663,17 @@ export function SkuTab() {
                   <input type="file" accept="image/*" onChange={onPilihGambar} className="hidden" disabled={gambarLoading} />
                 </label>
                 {foto && (
-                  <button type="button" onClick={() => { setFoto(''); setFotoDirty(true); }} className="rounded-xl bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-200">🗑 Hapus Foto</button>
+                  <button type="button" disabled={gambarLoading} onClick={() => { setFoto(''); setFotoDirty(true); }} className="rounded-xl bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-200">🗑 Hapus Foto</button>
                 )}
                 <p className="text-[10px] text-slate-400">Background dihapus otomatis (AI). Kalau gagal, foto tetap dipakai apa adanya.</p>
               </div>
             </div>
+            <label className="mt-3 block text-xs font-semibold text-slate-600" htmlFor="sku-foto-url">URL Gambar Marketplace</label>
+            <div className="mt-1 flex flex-wrap gap-2">
+              <input id="sku-foto-url" type="url" value={fotoUrl} onChange={e => setFotoUrl(e.target.value)} placeholder="https://..." disabled={gambarLoading} className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm" />
+              <button type="button" onClick={ambilFotoUrl} disabled={gambarLoading || !fotoUrl.trim()} className="rounded-xl bg-brand-500 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Ambil Foto</button>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">Tempel alamat file gambar, bukan link halaman produk. Jika diblokir, gunakan Upload Foto.</p>
           </div>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Kategori</span><input value={f.kategori} onChange={e => setF({ ...f, kategori: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Satuan</span><input value={f.satuan} onChange={e => setF({ ...f, satuan: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
@@ -725,12 +753,13 @@ export function SkuTab() {
           <label className="flex items-center gap-2"><input type="checkbox" checked={f.aktif === 1} onChange={e => setF({ ...f, aktif: e.target.checked ? 1 : 0 })} className="rounded" /><span className="text-xs font-semibold text-slate-600">Aktif</span></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={!!f.paketBesar} onChange={e => setF({ ...f, paketBesar: e.target.checked })} className="rounded accent-orange-500" /><span className="text-xs font-semibold text-orange-600">🚛 Paket Besar</span></label>
         </div>
-        <div className="mt-5 flex justify-end gap-2"><button onClick={() => setShowForm(false)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600">Batal</button><button onClick={save} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white">{editId ? 'Update' : 'Simpan'}</button></div>
+        <div className="mt-5 flex justify-end gap-2"><button disabled={gambarLoading} onClick={() => setShowForm(false)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600">Batal</button><button disabled={gambarLoading} onClick={save} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white">{editId ? 'Update' : 'Simpan'}</button></div>
       </div></div>)}
 
       {/* ── Detail modal ── */}
       {detailItem && (<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 overflow-y-auto py-8"><div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl mx-4">
         <div className="flex items-center justify-between"><p className="text-lg font-bold text-slate-800">📋 Detail SKU</p><button onClick={() => setDetailId(null)} className="text-slate-400 hover:text-slate-600 text-xl">✕</button></div>
+        {gambarMap[detailItem.sku] && <img src={gambarMap[detailItem.sku]} alt={`Foto ${detailItem.nama}`} className="mx-auto mt-3 max-h-40 w-full rounded-xl object-contain" />}
         <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
           {[['SKU', detailItem.sku], ['Nama', detailItem.nama], ['Grade', detailItem.grade], ['Kategori', detailItem.kategori], ['Satuan', detailItem.satuan], ['Supplier', detailItem.supplier || '-'], ['Kode Supplier Varian', detailItem.kodeSupplierVarian || '-'], ['Status Edit Gambar', detailItem.statusEditGambar || '-'], ['Harga Modal Lama', detailItem.hargaModalLama ? `Rp ${detailItem.hargaModalLama.toLocaleString('id-ID')}` : '⚠ Belum ada'], ['Harga Baru', `Rp ${detailItem.hargaBaru.toLocaleString('id-ID')}`], ['Harga Jual', `Rp ${detailItem.hargaJual.toLocaleString('id-ID')}`], ['Diskon', detailItem.diskonPersen ? `${detailItem.diskonPersen}%` : '-'], ['Harga Discount', detailItem.hargaDiskon > 0 ? `Rp ${detailItem.hargaDiskon.toLocaleString('id-ID')}` : '-'], ['Stok', String(detailItem.stok)], ['Min Stok', String(detailItem.minStok)], ['Aktif', detailItem.aktif === 1 ? '✅ Ya' : '❌ Tidak'], ['Perubahan Harga Beli', detailItem.perubahanHargaBeli || '-'], ['SKU Induk', detailItem.parentSku || (detailItem.sku.includes('+') ? `auto: ${detailItem.sku.split('+')[0]}` : '-')], ['Tipe Stok', detailItem.tipeStok === 'share' ? '🔗 Share' : 'Mandiri'], ['Varian (anak)', (() => { const r = relasiInduk.get(detailItem.sku); if (r?.status === 'varian') return `→ ${r.parent}`; const n = skus.filter(v => v.sku !== detailItem.sku && (v.tipeStok || 'mandiri') === 'share' && resolveSkuStok(v.sku, v.parentSku, v.tipeStok) === detailItem.sku).length; return n > 0 ? `${n} varian menginduk` : '-'; })()]].map(([label, val]) => (<div key={label} className="flex flex-col"><span className="text-xs text-slate-400">{label}</span><span className="font-medium text-slate-800">{val}</span></div>))}
         </div>
@@ -789,11 +818,11 @@ export function SkuTab() {
                 key={item.id}
                 className={`${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'} ${item.stok < item.minStok ? 'border-l-4 border-l-red-400' : ''} cursor-pointer hover:bg-brand-50/50`}
                 onClick={() => setDetailId(item.id)}
-                onMouseEnter={e => { const src = gambarMap[item.id]; if (src) setHoverImg({ src, nama: item.nama, x: e.clientX, y: e.clientY }); }}
-                onMouseMove={e => { const src = gambarMap[item.id]; if (src) setHoverImg({ src, nama: item.nama, x: e.clientX, y: e.clientY }); }}
+                onMouseEnter={e => { const src = gambarMap[item.sku]; if (src) setHoverImg({ src, nama: item.nama, x: e.clientX, y: e.clientY }); }}
+                onMouseMove={e => { const src = gambarMap[item.sku]; if (src) setHoverImg({ src, nama: item.nama, x: e.clientX, y: e.clientY }); }}
                 onMouseLeave={() => setHoverImg(null)}
               >
-                <td className="px-1.5 py-1.5 font-mono text-[11px] text-brand-700 truncate" title={item.sku}>{item.sku}{gambarMap[item.id] && <span className="ml-0.5" title="Ada foto — arahkan kursor untuk preview">📷</span>}{item.videoKonten && <span className="ml-0.5" title="Sudah ada video konten">🎬</span>}</td>
+                <td className="px-1.5 py-1.5 font-mono text-[11px] text-brand-700 truncate" title={item.sku}>{item.sku}{gambarMap[item.sku] && <span className="ml-0.5" title="Ada foto — arahkan kursor untuk preview">📷</span>}{item.videoKonten && <span className="ml-0.5" title="Sudah ada video konten">🎬</span>}</td>
                 <td className="px-1.5 py-1.5 truncate text-[11px] font-medium text-slate-800" title={item.nama}>{item.nama}</td>
                 <td className="px-1.5 py-1.5"><span className={`rounded-full px-1 py-0.5 text-[10px] font-semibold ${item.grade === 'A' ? 'bg-emerald-100 text-emerald-700' : item.grade === 'B' ? 'bg-amber-100 text-amber-700' : item.grade === 'C' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{item.grade || '-'}</span></td>
                 <td className="px-1.5 py-1.5 text-[10px] text-slate-600 truncate" title={item.kategori}>{item.kategori || '-'}</td>
