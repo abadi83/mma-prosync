@@ -84,6 +84,24 @@ function extractAllMatches(text: string, pattern: RegExp): string[] {
   return results;
 }
 
+const fieldSeparator = '[ \\t]*[:;|]?[ \\t]*(?:\\r?\\n[ \\t]*)?';
+
+export function parseKlikBcaReceipt(rawText: string): OcrResult | null {
+  if (!/\bBCA\b/i.test(rawText) || !/\bFUND\s+TRANSFER\b/i.test(rawText)) return null;
+  const field = (label: string, value: string) =>
+    rawText.match(new RegExp(`^[ \\t]*${label}${fieldSeparator}(${value})[ \\t]*\\r?$`, 'im'))?.[1] ?? '';
+  const nomorRef = field('REFERENCE[ \\t]+NUMBER', '[A-Z0-9-]{6,80}');
+  const nominal = field('AMOUNT', '(?:RP\\.?[ \\t]*)?(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,\\d{2})?');
+  const tanggalRaw = field('DATE', '\\d{2}[-/]\\d{2}[-/]\\d{4}');
+  return {
+    nomorRef,
+    jumlah: nominal ? parseAmount(nominal) : null,
+    tanggal: tanggalRaw ? formatDateString(tanggalRaw) : '',
+    namaBank: 'BCA',
+    rawText,
+  };
+}
+
 /* ================================================================ */
 /* Component                                                         */
 /* ================================================================ */
@@ -138,7 +156,7 @@ export default function BuktiBayarUpload({ onOcrResult, onImageReady, existingIm
       const tanggal = tanggalRaw ? formatDateString(tanggalRaw) : '';
       const namaBank = extractFirstMatch(rawText, PATTERNS.namaBank);
 
-      const result: OcrResult = {
+      const result: OcrResult = parseKlikBcaReceipt(rawText) ?? {
         nomorRef,
         jumlah,
         tanggal,
