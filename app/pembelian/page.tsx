@@ -93,7 +93,12 @@ function addDaysLocal(days: number): string { const d = new Date(); d.setDate(d.
 function generateNoPO(existing: HppPurchase[]): string {
   const now = new Date();
   const yymmdd = `${String(now.getFullYear()).slice(2)}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
-  const todayCount = existing.filter(p => p.noPO.startsWith(`PO-${yymmdd}`)).length + 1;
+  const prefix = `PO-${yymmdd}-`;
+  const todayCount = existing.reduce((max, p) => {
+    const suffix = p.noPO?.startsWith(prefix) ? p.noPO.slice(prefix.length) : "";
+    const seq = /^\d+$/.test(suffix) ? Number(suffix) : 0;
+    return Number.isSafeInteger(seq) ? Math.max(max, seq) : max;
+  }, 0) + 1;
   return `PO-${yymmdd}-${String(todayCount).padStart(3,'0')}`;
 }
 
@@ -928,7 +933,7 @@ function useLocalStorage<T>(key: string, fallback: T): [T, React.Dispatch<React.
 /* ================================================================ */
 function HppSkuTab() {
   const { skus, setSkus } = useSkus();
-  const [purchases, setPurchases] = useLocalStorage<HppPurchase[]>(HPP_STORAGE, []);
+  const [purchases] = useLocalStorage<HppPurchase[]>(HPP_STORAGE, []);
   const suppliers = useSuppliers();
   const { addJurnal } = useAkuntansi();  // <-- Auto-jurnal
 
@@ -1026,74 +1031,96 @@ function HppSkuTab() {
 
   const removeFromCart = (sku: string) => setCart(prev => prev.filter(i => i.sku !== sku));
 
-  const handleSubmit = () => {
+  const [saving, setSaving] = useState(false);
+  const saveLock = useRef(false);
+  const handleSubmit = async () => {
+    if (saveLock.current) return;
     setFerr('');
     if (cart.length === 0) { setFerr('Tambahkan minimal 1 SKU ke keranjang.'); return; }
     if (!selectedSupplier) { setFerr('Pilih Supplier terlebih dahulu.'); return; }
     if (metodeBayar === 'dp' && (!dpAmount || +dpAmount <= 0)) { setFerr('Isi jumlah DP.'); return; }
     if (metodeBayar === 'dp' && +dpAmount >= total) { setFerr('Jumlah DP tidak boleh ≥ total. Gunakan Cash/Transfer jika lunas.'); return; }
 
-    const poNumber = noPO || generateNoPO(purchases);
-    const now = new Date().toISOString();
-
-    for (let ci = 0; ci < cart.length; ci++) {
-      const item = cart[ci];
-      const isFirst = ci === 0;
-      const purchase: HppPurchase = {
-        id: `hpp-${Date.now()}-${item.sku}`,
-        noPO: poNumber,
-        sku: item.sku,
-        namaSku: item.namaSku,
-        supplierId: selectedSupplier,
-        supplierNama: selectedSupplierData?.nama ?? '',
-        qty: item.qty,
-        hargaBeli: item.hargaBeli,
-        total: item.subtotal,
-        metodeBayar,
-        dibayar: 0,
-        sisaTagihan: item.subtotal,
-        tanggal: tanggal || todayLocal(),
-        jatuhTempo: metodeBayar === 'kontrabon' ? jatuhTempo : '',
-        lunas: false,
-        pickupStatus: 'belum',  // menunggu penjemputan oleh logistik
-        updatedAt: Date.now(),
-        ...(isFirst && fotoBase64 ? { fotoBase64, namaFileFoto: fotoNama } : {}),
-      };
-      setPurchases(prev => [purchase, ...prev]);
-      // Stok TIDAK naik di sini — naik saat barang berhasil di-checklist di Stok Barang → PO Checklist
-
-      // Update harga modal
-      const selectedSkuData = skus.find(s => s.sku === item.sku);
-      const oldHarga = selectedSkuData?.hargaBaru || selectedSkuData?.hargaModalLama || 0;
-      if (selectedSkuData && item.hargaBeli !== oldHarga && oldHarga > 0) {
-        const persen = (((item.hargaBeli - oldHarga) / oldHarga) * 100).toFixed(2);
-        const perubahan = `${persen.startsWith('-') ? '' : '+'}${persen}%`;
-        setHargaHistory((prev: any[]) => [{ id: `hist-${Date.now()}`, sku: item.sku, nama: item.namaSku, hargaLama: oldHarga, hargaBaru: item.hargaBeli, persen, supplier: selectedSupplierData?.nama || '', noPO: poNumber, tanggal: purchase.tanggal }, ...prev].slice(0, 100));
-        setSkus((prev: SkuItem[]) => prev.map(s => s.sku === item.sku ? { ...s, hargaModalLama: oldHarga, hargaBaru: item.hargaBeli, perubahanHargaBeli: perubahan } : s));
+    saveLock.current = true;
+    setSaving(true);
+    try {
+      const raw = await storageGetRaw(HPP_STORAGE);
+      const latest: HppPurchase[] = raw === null ? [] : JSON.parse(raw);
+      if (!Array.isArray(latest)) throw new Error('Format data PO tidak valid');
+      const poNumber = noPO.trim() || generateNoPO(latest);
+      if (latest.some(p => p.noPO === poNumber)) {
+        setFerr('Nomor PO sudah terpakai. Gunakan nomor lain.');
+        return;
       }
+      const entries = cart.map((item, ci): HppPurchase => {
+        const isFirst = ci === 0;
+        return {
+          id: `hpp-${Date.now()}-${item.sku}`,
+          noPO: poNumber,
+          sku: item.sku,
+          namaSku: item.namaSku,
+          supplierId: selectedSupplier,
+          supplierNama: selectedSupplierData?.nama ?? '',
+          qty: item.qty,
+          hargaBeli: item.hargaBeli,
+          total: item.subtotal,
+          metodeBayar,
+          dibayar: 0,
+          sisaTagihan: item.subtotal,
+          tanggal: tanggal || todayLocal(),
+          jatuhTempo: metodeBayar === 'kontrabon' ? jatuhTempo : '',
+          lunas: false,
+          pickupStatus: 'belum',  // menunggu penjemputan oleh logistik
+          updatedAt: Date.now(),
+          ...(isFirst && fotoBase64 ? { fotoBase64, namaFileFoto: fotoNama } : {}),
+        };
+      });
+      if (!await setJSON(HPP_STORAGE, [...entries, ...latest])) {
+        setFerr('PO belum tersimpan di perangkat. Data formulir tetap ada; silakan coba lagi.');
+        return;
+      }
+      window.dispatchEvent(new CustomEvent('shared-data-updated', { detail: { key: HPP_STORAGE } }));
+      for (const [ci, item] of cart.entries()) {
+        const purchase = entries[ci];
+        // Stok TIDAK naik di sini — naik saat barang berhasil di-checklist di Stok Barang → PO Checklist
+
+        // Update harga modal
+        const selectedSkuData = skus.find(s => s.sku === item.sku);
+        const oldHarga = selectedSkuData?.hargaBaru || selectedSkuData?.hargaModalLama || 0;
+        if (selectedSkuData && item.hargaBeli !== oldHarga && oldHarga > 0) {
+          const persen = (((item.hargaBeli - oldHarga) / oldHarga) * 100).toFixed(2);
+          const perubahan = `${persen.startsWith('-') ? '' : '+'}${persen}%`;
+          setHargaHistory((prev: any[]) => [{ id: `hist-${Date.now()}`, sku: item.sku, nama: item.namaSku, hargaLama: oldHarga, hargaBaru: item.hargaBeli, persen, supplier: selectedSupplierData?.nama || '', noPO: poNumber, tanggal: purchase.tanggal }, ...prev].slice(0, 100));
+          setSkus((prev: SkuItem[]) => prev.map(s => s.sku === item.sku ? { ...s, hargaModalLama: oldHarga, hargaBaru: item.hargaBeli, perubahanHargaBeli: perubahan } : s));
+        }
+      }
+
+      // Auto-jurnal
+      const totalHpp = cart.reduce((s,i) => s + i.subtotal, 0);
+      const dp = metodeBayar === 'dp' ? (+dpAmount || 0) : 0;
+      const cashBayar = metodeBayar === 'cash' || metodeBayar === 'transfer' ? totalHpp : dp;
+      if (cashBayar > 0) {
+        addJurnal({ tanggal: tanggal, akunDebitId: '1-1200', akunKreditId: '1-1000', nominal: cashBayar, keterangan: `Pembelian ${poNumber} - ${selectedSupplierData?.nama || ''} (dibayar)`, referensi: poNumber });
+      }
+      if (totalHpp - cashBayar > 0) {
+        addJurnal({ tanggal: tanggal, akunDebitId: '1-1200', akunKreditId: '2-1000', nominal: totalHpp - cashBayar, keterangan: `Pembelian ${poNumber} - ${selectedSupplierData?.nama || ''} (utang)`, referensi: poNumber });
+      }
+
+      // Reset
+      setCart([]); setSelectedSupplier(''); setNoPO('');
+      setTanggal(todayLocal());
+      setMetodeBayar('cash'); setDpAmount(''); setFotoBase64(''); setFotoNama('');
+      setJatuhTempo(addDaysLocal(30));
+
+      // ── Rekam aktivitas (KPI) ──
+      recordActivity([{ modul: 'pembelian', aksi: 'po', refLabel: poNumber, detail: { skuCount: cart.length, total: totalHpp, supplier: selectedSupplierData?.nama || '', metodeBayar } }]);
+    } catch (error) {
+      console.error('Gagal memproses pembelian HPP', error);
+      setFerr('Proses PO tidak selesai. Cek Arsip Invoice sebelum mencoba lagi agar PO tidak ganda.');
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
     }
-
-    cekSimpanHpp(poNumber);
-
-    // Auto-jurnal
-    const totalHpp = cart.reduce((s,i) => s + i.subtotal, 0);
-    const dp = metodeBayar === 'dp' ? (+dpAmount || 0) : 0;
-    const cashBayar = metodeBayar === 'cash' || metodeBayar === 'transfer' ? totalHpp : dp;
-    if (cashBayar > 0) {
-      addJurnal({ tanggal: tanggal, akunDebitId: '1-1200', akunKreditId: '1-1000', nominal: cashBayar, keterangan: `Pembelian ${poNumber} - ${selectedSupplierData?.nama || ''} (dibayar)`, referensi: poNumber });
-    }
-    if (totalHpp - cashBayar > 0) {
-      addJurnal({ tanggal: tanggal, akunDebitId: '1-1200', akunKreditId: '2-1000', nominal: totalHpp - cashBayar, keterangan: `Pembelian ${poNumber} - ${selectedSupplierData?.nama || ''} (utang)`, referensi: poNumber });
-    }
-
-    // Reset
-    setCart([]); setSelectedSupplier(''); setNoPO('');
-    setTanggal(todayLocal());
-    setMetodeBayar('cash'); setDpAmount(''); setFotoBase64(''); setFotoNama('');
-    setJatuhTempo(addDaysLocal(30));
-
-    // ── Rekam aktivitas (KPI) ──
-    recordActivity([{ modul: 'pembelian', aksi: 'po', refLabel: poNumber, detail: { skuCount: cart.length, total: totalHpp, supplier: selectedSupplierData?.nama || '', metodeBayar } }]);
   };
 
   /* Summary */
@@ -1177,7 +1204,7 @@ function HppSkuTab() {
 
         {total>0&&(<div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm"><div className="flex flex-wrap gap-x-6"><span>Total: <strong>Rp {total.toLocaleString('id-ID')}</strong></span><span>Dibayar: <strong className="text-emerald-600">Rp {dibayar.toLocaleString('id-ID')}</strong></span>{sisa>0&&<span>Sisa: <strong className="text-red-600">Rp {sisa.toLocaleString('id-ID')}</strong></span>}</div></div>)}
         {ferr&&<p className="mt-2 text-sm text-red-500">{ferr}</p>}
-        <button onClick={handleSubmit} disabled={cart.length===0||!selectedSupplier} className="mt-4 w-full rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:bg-slate-300 transition">➕ Catat Pembelian ({cart.length} SKU)</button>
+        <button onClick={handleSubmit} disabled={saving || cart.length===0||!selectedSupplier} className="mt-4 w-full rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:bg-slate-300 transition">➕ Catat Pembelian ({cart.length} SKU)</button>
       </div>
 
       {/* Ringkasan */}

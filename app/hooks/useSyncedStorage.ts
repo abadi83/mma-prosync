@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { storageGetRaw, storageSetRaw } from '@/app/lib/idbStorage';
 
 /**
@@ -9,9 +9,19 @@ import { storageGetRaw, storageSetRaw } from '@/app/lib/idbStorage';
  * Live update: mendengarkan 'shared-data-updated' & 'storage' seperti sebelumnya.
  */
 export function useSyncedStorage<T>(key: string, fallback: T): [T, React.Dispatch<React.SetStateAction<T>>] {
-  const [val, setVal] = useState<T>(fallback);
+  const [{ value: val, write }, setState] = useState({ value: fallback, write: false });
   const [hydrated, setHydrated] = useState(false);
   const mounted = useRef(true);
+  const fallbackRef = useRef(fallback);
+  fallbackRef.current = fallback;
+  const setVal = useCallback<React.Dispatch<React.SetStateAction<T>>>(update => {
+    setState(prev => ({ value: typeof update === 'function' ? (update as (value: T) => T)(prev.value) : update, write: true }));
+  }, []);
+  const acceptRead = (raw: string | null, empty: T) => {
+    const value = raw === null ? empty : JSON.parse(raw) as T;
+    if (Array.isArray(empty) && !Array.isArray(value)) return;
+    setState({ value, write: false });
+  };
 
   // Hydrate dari penyimpanan (async untuk IndexedDB)
   useEffect(() => {
@@ -20,7 +30,7 @@ export function useSyncedStorage<T>(key: string, fallback: T): [T, React.Dispatc
     (async () => {
       const raw = await storageGetRaw(key);
       if (!cancelled && raw !== null) {
-        try { setVal(JSON.parse(raw)); } catch {}
+        try { acceptRead(raw, fallbackRef.current); } catch {}
       }
       if (!cancelled) setHydrated(true);
     })();
@@ -31,9 +41,9 @@ export function useSyncedStorage<T>(key: string, fallback: T): [T, React.Dispatc
   // Key besar bisa gagal (koneksi IndexedDB terblokir) → coba ulang sekali,
   // lalu beri sinyal "penyimpanan bermasalah" supaya user tahu data belum aman.
   useEffect(() => {
-    if (!hydrated || !mounted.current) return;
+    if (!hydrated || !mounted.current || !write) return;
     let cancelled = false;
-    const write = async () => {
+    const persist = async () => {
       const raw = JSON.stringify(val);
       let ok = await storageSetRaw(key, raw);
       if (!ok) {
@@ -45,16 +55,16 @@ export function useSyncedStorage<T>(key: string, fallback: T): [T, React.Dispatc
         try { window.dispatchEvent(new CustomEvent('sync-storage-error', { detail: { key } })); } catch {}
       }
     };
-    void write();
+    void persist();
     return () => { cancelled = true; };
-  }, [val, key, hydrated]);
+  }, [val, key, hydrated, write]);
 
   // LIVE UPDATE: komputer lain nge-sync data baru → baca ulang penyimpanan
   useEffect(() => {
     const refresh = async () => {
       const raw = await storageGetRaw(key);
       if (!mounted.current) return;
-      try { setVal(raw !== null ? JSON.parse(raw) : fallback); } catch {}
+      try { acceptRead(raw, fallbackRef.current); } catch {}
     };
     const onShared = (e: Event) => {
       const detail = (e as CustomEvent).detail as { key?: string } | undefined;
@@ -68,7 +78,7 @@ export function useSyncedStorage<T>(key: string, fallback: T): [T, React.Dispatc
       window.removeEventListener('shared-data-updated', onShared);
       window.removeEventListener('storage', onStorage);
     };
-  }, [key, fallback]);
+  }, [key]);
 
   // LIVE UPDATE lintas tab: key IndexedDB tidak memicu event 'storage',
   // jadi perubahan di tab lain dikirim lewat BroadcastChannel.
@@ -81,11 +91,11 @@ export function useSyncedStorage<T>(key: string, fallback: T): [T, React.Dispatc
       void (async () => {
         const raw = await storageGetRaw(key);
         if (!mounted.current) return;
-        try { setVal(raw !== null ? JSON.parse(raw) : fallback); } catch {}
+        try { acceptRead(raw, fallbackRef.current); } catch {}
       })();
     };
     return () => bc.close();
-  }, [key, fallback]);
+  }, [key]);
 
   return [val, setVal];
 }
