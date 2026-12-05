@@ -112,6 +112,31 @@ describe('GlobalSyncProvider — kecepatan sinkron antar komputer', () => {
     vi.useRealTimers();
   });
 
+  it.each(['mma_hpp_purchases', 'mma_bukti_bayar'])('retries %s when the browser cannot store the server response', async (key) => {
+    const remote = [{ id: 'remote-1', noPO: 'PO-TEST' }];
+    server[key] = remote;
+    renderProvider();
+    const setItem = Storage.prototype.setItem;
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k, value) {
+      if (k === key) throw new DOMException('Storage unavailable', 'QuotaExceededError');
+      setItem.call(this, k, value);
+    });
+    try {
+      await tick(900); // Two large keys may each wait 400 ms before falling back.
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(JSON.parse(localStorage.getItem('mma_sync_status')!).ok).toBe(false);
+      expect(posts()).toEqual([]);
+    } finally {
+      write.mockRestore();
+    }
+
+    await tick(POLL_MS);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(remote);
+    expect(JSON.parse(localStorage.getItem('mma_sync_status')!).ok).toBe(true);
+    expect(posts()).toEqual([]);
+  });
+
+
   it('tidak mengirim ulang data kalau isinya sama walau urutan itemnya beda', async () => {
     localStorage.setItem('mma_kas_kecil', JSON.stringify([{ id: 'a', jumlah: 1 }, { id: 'b', jumlah: 2 }]));
     server['mma_kas_kecil'] = [{ id: 'b', jumlah: 2 }, { id: 'a', jumlah: 1 }];

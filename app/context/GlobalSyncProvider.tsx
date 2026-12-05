@@ -358,6 +358,14 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
   // Cache data server terakhir per key — saat server "same", merge/push lokal tetap jalan pakai cache ini
   const serverCache = useRef<Record<string, { data: any; deletedAt: number | null } | null>>({});
 
+  const persistRemoteLocally = async (key: string, data: unknown) => {
+    if (await writeLocal(key, data)) return;
+    delete sigsRef.current[key];
+    delete serverCache.current[key];
+    persistSigs();
+    throw new Error('Sync data could not be stored locally');
+  };
+
   const persistSigs = () => {
     try { localStorage.setItem(SIGS_KEY, JSON.stringify(sigsRef.current)); } catch {}
   };
@@ -441,8 +449,9 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
         }
       }
 
-      const pushed = await syncKey(key, remote);
       dirtyKeys.delete(key);
+      const pushed = await syncKey(key, remote);
+      if (dirtyKeys.has(key)) continue;
       if (!same && entry && !pushed) {
         serverCache.current[key] = { data: entry.data, deletedAt: entry.deletedAt };
         if (entry.sig && sigsRef.current[key] !== entry.sig) {
@@ -452,7 +461,7 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
       }
     }
     if (sigChanged) persistSigs();
-    return true;
+    return dirtyKeys.size === 0;
   };
 
   /* Status sinkron untuk badge di header: kapan terakhir berhasil & apakah server terjangkau */
@@ -511,7 +520,7 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
           const serverF = applyTombstones(key, server, tombs);
           if (JSON.stringify(localF) !== JSON.stringify(local)) {
             local = localF;
-            if (local !== null) { await writeLocal(key, local); notifyListeners(key); }
+            if (local !== null) { await persistRemoteLocally(key, local); notifyListeners(key); }
           }
           if (JSON.stringify(serverF) !== JSON.stringify(server)) server = serverF;
         }
@@ -553,7 +562,7 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
 
       if (local === null) {
         // Hanya server punya data → terapkan ke lokal
-        await writeLocal(key, server);
+        await persistRemoteLocally(key, server);
         localSnapshots.current[key] = JSON.stringify(server);
         let pushed = false;
         // Kalau tombstone memfilter data server, bersihkan juga copy server-nya
@@ -602,7 +611,7 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
       // Tulis ke lokal HANYA kalau isinya beda. Beda urutan item saja tidak dihitung beda —
       // dulu inilah yang membuat data besar ditulis ulang tiap siklus tanpa alasan.
       if (!contentEqual(key, local, merged)) {
-        await writeLocal(key, merged);
+        await persistRemoteLocally(key, merged);
         localSnapshots.current[key] = JSON.stringify(merged);
         notifyListeners(key);
       } else {
@@ -617,7 +626,7 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
         await applyPushConflict(key, res);
       }
       return false;
-    } catch { return false; }
+    } catch { dirtyKeys.add(key); return false; }
   };
 
   // Initial sync
@@ -685,7 +694,7 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
         if (resettingKeys.has(key)) continue; // DELETE reset sudah selesai? pakai state baru
         await syncKey(key, remote);
       }
-      if (ok) markSyncStatus(true);
+      markSyncStatus(ok && dirtyKeys.size === 0);
     };
     const schedule = () => {
       if (timer) clearTimeout(timer);

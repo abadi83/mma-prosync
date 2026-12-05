@@ -152,14 +152,14 @@ export function AppHeader() {
   let syncBadge = null;
   if (storagePct !== null && storagePct >= 95) {
     syncBadge = (
-      <span title={`Penyimpanan browser perangkat ini hampir penuh (${storagePct}%) — data baru TIDAK bisa tersimpan. Hapus PO/foto lama di Arsip Invoice.`}
+      <span title={`Penyimpanan browser perangkat ini hampir penuh (${storagePct}%) — data baru mungkin tidak tersimpan. Jangan hapus data situs; hubungi admin.`}
         className="rounded-full bg-red-100 px-2.5 py-1 text-[10px] font-bold text-red-600">
         ⚠️ Penyimpanan Penuh
       </span>
     );
   } else if (syncStatus && !syncStatus.ok) {
     syncBadge = (
-      <span title="Tidak bisa terhubung ke server — cek internet lalu buka ulang halaman ini."
+      <span title="Data belum tersinkron. Aplikasi akan mencoba lagi; jangan hapus data situs."
         className="rounded-full bg-red-100 px-2.5 py-1 text-[10px] font-bold text-red-600">
         🔴 Sinkron Gagal
       </span>
