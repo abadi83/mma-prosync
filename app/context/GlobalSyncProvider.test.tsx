@@ -395,4 +395,48 @@ describe('GlobalSyncProvider — kecepatan sinkron antar komputer', () => {
     expect(posts().filter((c) => c.body?.key === 'mma_kas_kecil')).toHaveLength(1);
     expect(localStorage.getItem('mma_kas_kecil')).toBeNull();
   });
+
+  it('PO baru yang hanya ada di lokal dipertahankan lalu dikirim ke server saat server berubah', async () => {
+    server['mma_hpp_purchases'] = [{ id: 'po-1', noPO: 'PO-1' }];
+    renderProvider();
+    await tick(900); // key besar: tulis lokal bisa menunggu 400 ms
+    expect(JSON.parse(localStorage.getItem('mma_hpp_purchases')!)).toEqual([{ id: 'po-1', noPO: 'PO-1' }]);
+    calls = [];
+
+    // Perangkat ini membuat PO baru, sementara komputer lain mengubah server
+    localStorage.setItem(
+      'mma_hpp_purchases',
+      JSON.stringify([{ id: 'po-1', noPO: 'PO-1' }, { id: 'po-2', noPO: 'PO-2' }]),
+    );
+    server['mma_hpp_purchases'] = [{ id: 'po-1', noPO: 'PO-1' }, { id: 'po-3', noPO: 'PO-3' }];
+    bumpSig('mma_hpp_purchases');
+
+    await tick(POLL_MS * 2);
+
+    const ids = (arr: any[]) => arr.map((i) => i.id).sort();
+    expect(ids(JSON.parse(localStorage.getItem('mma_hpp_purchases')!))).toEqual(['po-1', 'po-2', 'po-3']);
+    expect(ids(server['mma_hpp_purchases'])).toEqual(['po-1', 'po-2', 'po-3']);
+    expect(posts().filter((c) => c.body?.key === 'mma_hpp_purchases').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('PO yang pernah disinkron tapi hilang di server (dihapus) tidak dihidupkan lagi', async () => {
+    server['mma_hpp_purchases'] = [{ id: 'po-1', noPO: 'PO-1' }, { id: 'po-2', noPO: 'PO-2' }];
+    renderProvider();
+    await tick(900); // key besar: tulis lokal bisa menunggu 400 ms
+    expect(JSON.parse(localStorage.getItem('mma_hpp_purchases')!)).toEqual([
+      { id: 'po-1', noPO: 'PO-1' },
+      { id: 'po-2', noPO: 'PO-2' },
+    ]);
+    calls = [];
+
+    // Komputer lain menghapus po-2 di server
+    server['mma_hpp_purchases'] = [{ id: 'po-1', noPO: 'PO-1' }];
+    bumpSig('mma_hpp_purchases');
+
+    await tick(POLL_MS * 2);
+
+    expect(JSON.parse(localStorage.getItem('mma_hpp_purchases')!)).toEqual([{ id: 'po-1', noPO: 'PO-1' }]);
+    expect(server['mma_hpp_purchases']).toEqual([{ id: 'po-1', noPO: 'PO-1' }]);
+    expect(posts().filter((c) => c.body?.key === 'mma_hpp_purchases')).toHaveLength(0);
+  });
 });

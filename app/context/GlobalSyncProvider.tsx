@@ -487,6 +487,10 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
       }
       // Simpan status perubahan server sebelum memperbarui baseline signature.
       const previousServerSig = sigsRef.current[key];
+      // Snapshot terakhir yang sudah disinkron, diambil SEBELUM di-reset di bawah.
+      // Dipakai cabang mma_hpp_purchases untuk membedakan PO baru lokal vs PO yang
+      // sudah dihapus di server.
+      const prevSnapshotRaw = localSnapshots.current[key];
       const serverChanged = key === 'mma_hpp_purchases'
         ? !!(remote && typeof remote.sig === 'string' && previousServerSig !== remote.sig)
         : !!(remote && typeof remote.sig === 'string' && previousServerSig && previousServerSig !== remote.sig);
@@ -609,11 +613,41 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
       // berubah, jangan union dengan cache lokal karena PO yang sudah dihapus di
       // server akan hidup kembali dan jumlah antar perangkat tetap berbeda.
       if (key === 'mma_hpp_purchases' && serverChanged) {
-        if (!contentEqual(key, local, server)) {
-          await persistRemoteLocally(key, server);
-          notifyListeners(key);
+        // PO yang HANYA ada di lokal dan belum pernah disinkron (tidak ada di snapshot
+        // terakhir) adalah PO baru buatan perangkat ini → jangan dibuang, gabungkan
+        // lalu kirim ke server. PO yang pernah disinkron tapi hilang di server berarti
+        // dihapus di server → tidak dihidupkan lagi.
+        let prevKeys: Set<string> | null = null;
+        const prevRaw = prevSnapshotRaw;
+        if (prevRaw) {
+          try {
+            const prevArr = JSON.parse(prevRaw);
+            if (Array.isArray(prevArr)) prevKeys = new Set(prevArr.map((i: any) => itemKey(key, i)));
+          } catch {}
         }
-        localSnapshots.current[key] = JSON.stringify(server);
+        const serverArr: any[] = Array.isArray(server) ? server : [];
+        const serverKeys = new Set(serverArr.map((i: any) => itemKey(key, i)));
+        const localOnly: any[] = Array.isArray(local)
+          ? local.filter((i: any) => {
+              const k = itemKey(key, i);
+              return !serverKeys.has(k) && !(prevKeys && prevKeys.has(k));
+            })
+          : [];
+        if (localOnly.length === 0) {
+          if (!contentEqual(key, local, server)) {
+            await persistRemoteLocally(key, server);
+            notifyListeners(key);
+          }
+          localSnapshots.current[key] = JSON.stringify(server);
+          return false;
+        }
+        const mergedHpp = mergeUnion(key, serverArr, localOnly);
+        await persistRemoteLocally(key, mergedHpp);
+        localSnapshots.current[key] = JSON.stringify(mergedHpp);
+        notifyListeners(key);
+        const resHpp = await pushToServer(key, mergedHpp, sigsRef.current[key]);
+        if (resHpp.ok) { recordPushed(key, mergedHpp, resHpp.sig); return true; }
+        await applyPushConflict(key, resHpp);
         return false;
       }
 
