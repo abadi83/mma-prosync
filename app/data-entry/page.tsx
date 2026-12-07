@@ -962,8 +962,9 @@ function InputKeuangan() {
         // Column indices — deteksi lebih luas termasuk "biaya proses" (1250/paket)
         let iId = h.findIndex(hh => hh === 'id pesanan');
         if (iId < 0) iId = idx('no pesanan', 'nomor pesanan', 'no. pesanan', 'order id', 'order no', 'order_number');
-        // ── Deteksi kolom Tanggal: header dulu, fallback ke kolom B (index 1) ──
-        let iTanggal = idx('tanggal', 'waktu pesanan dibuat', 'created time', 'waktu dibuat', 'order date');
+        // Laporan penghasilan mengikuti tanggal dana dilepas, bukan tanggal pesanan dibuat.
+        let iTanggal = h.findIndex(hh => /^tanggal dilepas(?:kan)?$/.test(hh));
+        if (iTanggal < 0) iTanggal = idx('tanggal', 'waktu pesanan dibuat', 'created time', 'waktu dibuat', 'order date');
         if (iTanggal < 0) {
           // Fallback: cek kolom index 1 (kolom B) — apakah isinya mirip tanggal?
           const sample = raw.slice(1, 10).map(r => String(r[1] || '').trim()).filter(Boolean);
