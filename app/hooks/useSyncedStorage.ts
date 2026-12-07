@@ -59,7 +59,9 @@ export function useSyncedStorage<T>(key: string, fallback: T): [T, React.Dispatc
     return () => { cancelled = true; };
   }, [val, key, hydrated, write]);
 
-  // LIVE UPDATE: komputer lain nge-sync data baru → baca ulang penyimpanan
+  // LIVE UPDATE: komputer lain nge-sync data baru → baca ulang penyimpanan.
+  // sync-status-updated juga dipakai sebagai sinyal akhir initial sync karena
+  // event shared-data-updated bisa terpancar sebelum effect hook terpasang.
   useEffect(() => {
     const refresh = async () => {
       const raw = await storageGetRaw(key);
@@ -74,9 +76,11 @@ export function useSyncedStorage<T>(key: string, fallback: T): [T, React.Dispatc
     const onStorage = (e: StorageEvent) => { if (e.key === key) void refresh(); };
     window.addEventListener('shared-data-updated', onShared);
     window.addEventListener('storage', onStorage);
+    window.addEventListener('sync-status-updated', refresh);
     return () => {
       window.removeEventListener('shared-data-updated', onShared);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('sync-status-updated', refresh);
     };
   }, [key]);
 
