@@ -638,7 +638,10 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
       // SATU request batch (forceFull) — sebelumnya 40 request satu-satu (lambat di HP)
       const ok = await syncOnce(true);
       markSyncStatus(ok);
-      notifyListeners('init');
+      // Initial sync berlaku untuk semua key. Jangan kirim key="init" karena
+      // listener per-key akan menganggapnya perubahan key lain dan melewatkan
+      // reload terakhir setelah cache lokal selesai di-merge.
+      notifyListeners('');
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

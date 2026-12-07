@@ -19,6 +19,13 @@ it('loads and refreshes PO without rewriting storage, but persists explicit edit
   expect(result.current[0]).toEqual(['PO-1', 'PO-2']);
   expect(storageSetRaw).not.toHaveBeenCalled();
 
-  act(() => result.current[1](prev => [...prev, 'PO-3']));
-  await waitFor(() => expect(storageSetRaw).toHaveBeenCalledWith('mma_hpp_purchases', '["PO-1","PO-2","PO-3"]'));
+  // Initial sync memakai event global (tanpa key), sehingga cache lokal tetap
+  // dimuat ulang setelah provider selesai merge semua key.
+  read.mockResolvedValue('["PO-1","PO-2","PO-3"]');
+  await act(async () => { window.dispatchEvent(new CustomEvent('shared-data-updated')); });
+  expect(result.current[0]).toEqual(['PO-1', 'PO-2', 'PO-3']);
+  expect(storageSetRaw).not.toHaveBeenCalled();
+
+  act(() => result.current[1](prev => [...prev, 'PO-4']));
+  await waitFor(() => expect(storageSetRaw).toHaveBeenCalledWith('mma_hpp_purchases', '["PO-1","PO-2","PO-3","PO-4"]'));
 });
