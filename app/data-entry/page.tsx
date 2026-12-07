@@ -6,7 +6,7 @@ import { useAgregasi, type AgregasiRow } from '@/app/context/AgregasiContext';
 import { useSkus } from '@/app/context/SkuContext';
 import { todayLocal } from '@/app/lib/dateLocal';
 import { useUser } from '@/app/hooks/useUser';
-import { fetchMarketplaceOrdersFiltered, fetchMpSummary } from '@/app/lib/marketplaceOrdersClient';
+import { fetchMarketplaceOrdersFiltered, fetchMpSummary, saveMarketplaceOrders } from '@/app/lib/marketplaceOrdersClient';
 import { recordActivity } from '@/app/lib/recordActivity';
 import { markMasukSaldoByResi, syncSaldoKeOperasional } from '@/app/lib/saldoMarketplace';
 import { getJSON } from '@/app/lib/idbStorage';
@@ -708,7 +708,7 @@ function InputKeuangan() {
     const file = e.target.files?.[0]; if (!file) return;
     // Reset input langsung — biar file yang sama bisa di-upload lagi (onChange pasti ter-trigger)
     e.target.value = '';
-    setUploading(true); setErr('');
+    setUploading(true); setSuccess(false); setErr('');
     const r = new FileReader();
     r.onload = async ev => {
       try {
@@ -922,61 +922,23 @@ function InputKeuangan() {
           const freshCount = fresh.length;
           const skippedCount = newOrders.length - freshCount;
 
-          // Save — dedup penuh (bersihkan duplikat lama) + cek kuota penyimpanan.
-          // Ringkasan income TIDAK lagi disimpan duplikat (hemat storage) —
-          // Laporan membaca langsung dari mma_marketplace_orders.
-          let ordersSaved = false;
-          let dbInserted = fresh.length;
-          let dbUpdated = 0;
-          let dbMoved = 0;
-          let saldoMatched = 0;
+          let saved: Awaited<ReturnType<typeof saveMarketplaceOrders>>;
           try {
-            const existing = JSON.parse(localStorage.getItem('mma_marketplace_orders') || '[]');
-            const seen = new Map<string, any>();
-            for (const o of [...fresh, ...existing]) { const k = `${o.marketplace}||${o.tokoNama}||${o.noPesanan}`; if (!seen.has(k)) seen.set(k, o); }
-            // Koreksi toko: buang copy cache lama utk noPesanan yang sama tapi marketplace/toko berbeda
-            const freshKeys = new Set(fresh.map((o: any) => `${o.marketplace}||${o.tokoNama}||${o.noPesanan}`));
-            const freshNoPes = new Set(fresh.map((o: any) => o.noPesanan));
-            const cleaned = Array.from(seen.values()).filter((o: any) => !freshNoPes.has(o.noPesanan) || freshKeys.has(`${o.marketplace}||${o.tokoNama}||${o.noPesanan}`)).slice(0, 3000);
-
-            // Sumber utama = PostgreSQL di VPS (browser tidak kehabisan storage).
-            // localStorage hanya cache 50 terbaru untuk fallback offline.
-            let serverOk = false;
-            try {
-              const res = await fetch('/api/marketplace-orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orders: fresh }) });
-              serverOk = res.ok;
-              if (res.ok) {
-                try {
-                  const j = await res.json();
-                  if (typeof j.inserted === 'number') { dbInserted = j.inserted; dbUpdated = j.updated || 0; dbMoved = j.moved || 0; }
-                } catch {}
-              }
-            } catch {}
-            if (serverOk) {
-              ordersSaved = true;
-              try { localStorage.setItem('mma_marketplace_orders', JSON.stringify(cleaned.slice(0, 50))); } catch {}
-            } else {
-              ordersSaved = await saveSynced('mma_marketplace_orders', cleaned);
-            }
-
-            // Bersihkan ringkasan income legacy (tidak dipakai lagi — hemat storage)
-            try { localStorage.removeItem('mma_marketplace_income'); } catch {}
-            try { fetch(`/api/data?key=${encodeURIComponent('mma_marketplace_income')}`, { method: 'DELETE' }); } catch {}
-
-            window.dispatchEvent(new Event('refresh-laporan'));
-            window.dispatchEvent(new Event('refresh-upload-history'));
-          } catch { }
-
-          // Tandai omset operasional: resi sama = "Masuk Saldo" (keuangan tetap terpisah)
-          try {
-            saldoMatched = markMasukSaldoByResi(setAllRows, fresh.filter((o: any) => o.noResi).map((o: any) => ({ noResi: o.noResi, tanggal: o.tanggal || '' })));
-          } catch { }
-
-          if (!ordersSaved) {
+            saved = await saveMarketplaceOrders(fresh);
+          } catch (error) {
             setUploading(false);
-            setErr('⚠️ Penyimpanan browser penuh — upload TIDAK tersimpan. Klik tombol 🗑️ Reset Data di halaman ini (kanan atas), lalu coba upload lagi.');
+            setErr(`Server belum mengonfirmasi penyimpanan upload (${error instanceof Error ? error.message : 'kesalahan tidak diketahui'}). Periksa riwayat sebelum mencoba ulang. Tidak perlu Reset Data.`);
             return;
           }
+          const { inserted: dbInserted, updated: dbUpdated, moved: dbMoved } = saved;
+          window.dispatchEvent(new Event('refresh-laporan'));
+          window.dispatchEvent(new Event('refresh-upload-history'));
+
+          // Tandai saldo operasional hanya setelah server mengonfirmasi upload.
+          let saldoMatched = 0;
+          try {
+            saldoMatched = markMasukSaldoByResi(setAllRows, fresh.flatMap(o => o.noResi ? [{ noResi: o.noResi, tanggal: o.tanggal || '' }] : []));
+          } catch {}
 
           const totalNet = fresh.reduce((s,o) => s + o.pendapatanBersih, 0);
           const totalKotor = fresh.reduce((s,o) => s + o.pendapatanKotor, 0);
@@ -1190,62 +1152,23 @@ function InputKeuangan() {
         const freshCount = fresh.length;
         const skippedCount = newOrders.length - freshCount;
 
-        // Simpan ke localStorage + server — dedup penuh + cek kuota penyimpanan.
-        // Ringkasan income TIDAK lagi disimpan duplikat (hemat storage) —
-        // Laporan membaca langsung dari mma_marketplace_orders.
-        let ordersSaved = false;
-        let dbInserted = fresh.length;
-        let dbUpdated = 0;
-        let dbMoved = 0;
-        let saldoMatched = 0;
+        let saved: Awaited<ReturnType<typeof saveMarketplaceOrders>>;
         try {
-          const existing = JSON.parse(localStorage.getItem('mma_marketplace_orders') || '[]');
-          const seen = new Map<string, any>();
-          for (const o of [...fresh, ...existing]) { const k = `${o.marketplace}||${o.tokoNama}||${o.noPesanan}`; if (!seen.has(k)) seen.set(k, o); }
-          // Koreksi toko: buang copy cache lama utk noPesanan yang sama tapi marketplace/toko berbeda
-          const freshKeys = new Set(fresh.map((o: any) => `${o.marketplace}||${o.tokoNama}||${o.noPesanan}`));
-          const freshNoPes = new Set(fresh.map((o: any) => o.noPesanan));
-          const cleaned = Array.from(seen.values()).filter((o: any) => !freshNoPes.has(o.noPesanan) || freshKeys.has(`${o.marketplace}||${o.tokoNama}||${o.noPesanan}`)).slice(0, 3000);
-
-          // Sumber utama = PostgreSQL di VPS (browser tidak kehabisan storage).
-          // localStorage hanya cache 50 terbaru untuk fallback offline.
-          let serverOk = false;
-          try {
-            const res = await fetch('/api/marketplace-orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orders: fresh }) });
-            serverOk = res.ok;
-            if (res.ok) {
-              try {
-                const j = await res.json();
-                if (typeof j.inserted === 'number') { dbInserted = j.inserted; dbUpdated = j.updated || 0; dbMoved = j.moved || 0; }
-              } catch {}
-            }
-          } catch {}
-          if (serverOk) {
-            ordersSaved = true;
-            try { localStorage.setItem('mma_marketplace_orders', JSON.stringify(cleaned.slice(0, 50))); } catch {}
-          } else {
-            ordersSaved = await saveSynced('mma_marketplace_orders', cleaned);
-          }
-
-          // Bersihkan ringkasan income legacy (tidak dipakai lagi — hemat storage)
-          try { localStorage.removeItem('mma_marketplace_income'); } catch {}
-          try { fetch(`/api/data?key=${encodeURIComponent('mma_marketplace_income')}`, { method: 'DELETE' }); } catch {}
-
-          // ── Trigger refresh Laba Rugi ──
-          window.dispatchEvent(new Event('refresh-laporan'));
-          window.dispatchEvent(new Event('refresh-upload-history'));
-        } catch { }
-
-        // Tandai omset operasional: resi sama = "Masuk Saldo" (keuangan tetap terpisah)
-        try {
-          saldoMatched = markMasukSaldoByResi(setAllRows, fresh.filter((o: any) => o.noResi).map((o: any) => ({ noResi: o.noResi, tanggal: o.tanggal || '' })));
-        } catch { }
-
-        if (!ordersSaved) {
+          saved = await saveMarketplaceOrders(fresh);
+        } catch (error) {
           setUploading(false);
-          setErr('⚠️ Penyimpanan browser penuh — upload TIDAK tersimpan. Klik tombol 🗑️ Reset Data di halaman ini (kanan atas), lalu coba upload lagi.');
+          setErr(`Server belum mengonfirmasi penyimpanan upload (${error instanceof Error ? error.message : 'kesalahan tidak diketahui'}). Periksa riwayat sebelum mencoba ulang. Tidak perlu Reset Data.`);
           return;
         }
+        const { inserted: dbInserted, updated: dbUpdated, moved: dbMoved } = saved;
+        window.dispatchEvent(new Event('refresh-laporan'));
+        window.dispatchEvent(new Event('refresh-upload-history'));
+
+        // Tandai saldo operasional hanya setelah server mengonfirmasi upload.
+        let saldoMatched = 0;
+        try {
+          saldoMatched = markMasukSaldoByResi(setAllRows, fresh.flatMap(o => o.noResi ? [{ noResi: o.noResi, tanggal: o.tanggal || '' }] : []));
+        } catch {}
 
         const totalNet = fresh.reduce((s,o) => s + o.pendapatanBersih, 0);
         const totalKotor = fresh.reduce((s,o) => s + o.pendapatanKotor, 0);

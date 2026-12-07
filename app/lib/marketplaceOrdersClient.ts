@@ -1,5 +1,23 @@
 'use client';
 
+export async function saveMarketplaceOrders(orders: unknown[]): Promise<{ inserted: number; updated: number; moved: number }> {
+  const res = await fetch('/api/marketplace-orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orders }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const result = await res.json();
+  const { inserted, updated, moved } = result ?? {};
+  if (result?.success !== true || ![inserted, updated, moved].every(n => Number.isInteger(n) && n >= 0) || inserted + updated + moved !== orders.length) {
+    throw new Error('Konfirmasi penyimpanan tidak valid');
+  }
+  // Cache hanya untuk fallback baca, bukan bukti bahwa upload tersimpan.
+  try { localStorage.setItem('mma_marketplace_orders', JSON.stringify(orders.slice(0, 50))); } catch {}
+  return { inserted, updated, moved };
+}
+
+
 /**
  * Baca order marketplace: PostgreSQL (API) dulu, fallback localStorage.
  * Sekali jalan: kalau DB masih kosong, BACKFILL data lama dari localStorage
