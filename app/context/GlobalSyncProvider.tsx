@@ -485,6 +485,12 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
         // null = server tidak terjangkau (bukan berarti server kosong) → jangan menebak
         if (remote === null) { dirtyKeys.add(key); return false; }
       }
+      // Simpan status perubahan server sebelum memperbarui baseline signature.
+      const previousServerSig = sigsRef.current[key];
+      const serverChanged = key === 'mma_hpp_purchases'
+        ? !!(remote && typeof remote.sig === 'string' && previousServerSig !== remote.sig)
+        : !!(remote && typeof remote.sig === 'string' && previousServerSig && previousServerSig !== remote.sig);
+
       // Server memberitahu signature state-nya → catat sebagai baseline merge
       // ── Guard pasca-reset: pull basi (sebelum reset selesai) harus dibuang ──
       if (remote && typeof remote.sig === 'string') {
@@ -597,6 +603,18 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
         localSnapshots.current[key] = localStr;
         recordPushed(key, local, res.sig);
         return true;
+      }
+
+      // Key pembelian adalah daftar PO kanonik di server. Jika signature server
+      // berubah, jangan union dengan cache lokal karena PO yang sudah dihapus di
+      // server akan hidup kembali dan jumlah antar perangkat tetap berbeda.
+      if (key === 'mma_hpp_purchases' && serverChanged) {
+        if (!contentEqual(key, local, server)) {
+          await persistRemoteLocally(key, server);
+          notifyListeners(key);
+        }
+        localSnapshots.current[key] = JSON.stringify(server);
+        return false;
       }
 
       // Keduanya punya data → merge (lokal menang per item)
