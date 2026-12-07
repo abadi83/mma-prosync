@@ -502,7 +502,16 @@ export function GlobalSyncProvider({ children }: { children: React.ReactNode }) 
           }
         }
       }
+
+      // Track perubahan sig server. Jika sig berubah (data server diupdate/dihapus),
+      // invalidate local snapshot agar deteksi "item dihapus lokal" tidak salah.
+      // Ini penting supaya data yang dihapus di server juga terhapus di lokal
+      // (contoh: PO yang dihapus di server tidak kembali dari cache lokal).
       if (remote && typeof remote.sig === 'string' && sigsRef.current[key] !== remote.sig) {
+        // Data server berubah — snapshot lokal sudah tidak valid untuk deteksi
+        // deleted items. Reset snapshot supaya merge bisa mengambil data server
+        // sepenuhnya, bukan mengasumsikan item lokal masih valid.
+        delete localSnapshots.current[key];
         sigsRef.current[key] = remote.sig;
         persistSigs();
       }
