@@ -68,6 +68,15 @@ export interface MarketplaceOrderFilter {
   noPesanan?: string; // ILIKE
 }
 
+export async function lookupMarketplaceOrders(ids: string[]) {
+  const { rows } = await query(
+    `SELECT no_pesanan AS "noPesanan", marketplace, toko_nama AS "tokoNama", tanggal
+     FROM marketplace_order WHERE toko_id = $1 AND no_pesanan = ANY($2::text[])`,
+    [DEFAULT_TOKO, ids]
+  );
+  return rows;
+}
+
 export async function listMarketplaceOrders(tokoId?: string, limit = 0, filter?: MarketplaceOrderFilter): Promise<MarketplaceOrder[]> {
   const conditions: string[] = ['toko_id = $1'];
   const params: any[] = [tokoId || DEFAULT_TOKO];

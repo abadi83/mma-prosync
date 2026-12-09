@@ -13,6 +13,8 @@ import { getJSON } from '@/app/lib/idbStorage';
 import { pushToDataServer } from '@/app/lib/dataApi';
 import { NewsMmaTab } from '@/app/data-entry/components/NewsMmaTab';
 
+import { FinKamiPreview } from '@/app/data-entry/components/FinKamiPreview';
+
 type Tab = 'shopee' | 'operasional' | 'keuangan' | 'riwayat' | 'news';
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
@@ -1293,6 +1295,8 @@ function InputKeuangan() {
 
       {err && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{err}</p>}
       {success && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-600">✅ Data keuangan tersimpan.</p>}
+
+      <FinKamiPreview />
 
       {/* Pilih Marketplace */}
       <div className="mt-4 flex flex-wrap gap-2">

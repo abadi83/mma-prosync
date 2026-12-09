@@ -1,0 +1,69 @@
+'use client';
+
+import { useState } from 'react';
+import { useSkus } from '@/app/context/SkuContext';
+import { pilot, previewHpp, readFinKamiPages } from '@/app/lib/finKamiPreview';
+
+type Match = { noPesanan: string; marketplace: string; tokoNama: string; tanggal: string };
+const rupiah = (n: number) => `Rp ${n.toLocaleString('id-ID')}`;
+
+export function FinKamiPreview() {
+  const { skus } = useSkus();
+  const [files, setFiles] = useState<File[]>([]);
+  const [result, setResult] = useState<{ batch: ReturnType<typeof readFinKamiPages>; matches: Match[] }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function preview() {
+    setBusy(true); setError(''); setResult(undefined);
+    try {
+      if (files.some(f => f.size > 5 * 1024 * 1024)) throw new Error('Maksimal 5 MB per file JSON.');
+      const batch = readFinKamiPages(await Promise.all(files.map(f => f.text())));
+      const matches: Match[] = [];
+      for (let i = 0; i < batch.orders.length; i += 50) {
+        const params = new URLSearchParams({ view: 'lookup' });
+        batch.orders.slice(i, i + 50).forEach(o => params.append('id', o.id));
+        const res = await fetch(`/api/marketplace-orders?${params}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error('Tidak bisa memeriksa pesanan di ERP. Coba lagi.');
+        const data = await res.json();
+        if (!Array.isArray(data)) throw new Error('Respons pencocokan ERP tidak valid.');
+        matches.push(...data);
+      }
+      setResult({ batch, matches });
+    } catch (e) {
+      setError(e instanceof SyntaxError ? 'File atau respons bukan JSON yang valid.' : e instanceof Error ? e.message : 'Pratinjau gagal.');
+    } finally { setBusy(false); }
+  }
+
+  const master = new Map(skus.map(s => [s.sku.trim(), s.hargaBaru]));
+  const rows = result?.batch.orders.map(o => {
+    const matches = result.matches.filter(m => m.noPesanan === o.id);
+    const status = !matches.length ? 'Belum ada di ERP' : matches.length !== 1 || matches.some(m => m.marketplace !== pilot.marketplace || m.tokoNama !== pilot.toko)
+      ? 'Konflik toko/marketplace' : matches[0].tanggal !== o.date ? `Tanggal ERP berbeda (${matches[0].tanggal || 'kosong'})` : 'Sudah tercatat';
+    return { ...o, status, hpp: previewHpp(o, master) };
+  });
+  const sum = (field: 'amount' | 'fees' | 'income') => rows?.reduce((s, r) => s + r[field], 0) ?? 0;
+  return (
+    <section className="mt-4 rounded-2xl border border-brand-100 bg-white p-4">
+      <h3 className="text-sm font-bold text-slate-700">Pratinjau Impor FinKami</h3>
+      <p className="mt-1 text-xs text-slate-600">Uji coba Shopee / Mitra Mulia Abadi. Pilih semua file JSON respons Postman sekaligus. Pratinjau tidak menyimpan pesanan atau mengubah laporan.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input aria-label="Halaman JSON FinKami" type="file" accept=".json,application/json" multiple disabled={busy} className="max-w-full text-sm" onChange={e => { setFiles(Array.from(e.target.files ?? [])); setResult(undefined); setError(''); }} />
+        <button type="button" onClick={preview} disabled={busy || !files.length} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Memeriksa…' : 'Tampilkan Pratinjau'}</button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+      {result && rows && <div className="mt-3 text-sm text-slate-700">
+        <p role="status">Tanggal Dilepas: {result.batch.from} – {result.batch.to}. {rows.length} pesanan; {result.batch.skipped} baris tidak memenuhi kriteria pesanan cair.</p>
+        <p>Omzet {rupiah(sum('amount'))} · Fee {rupiah(sum('fees'))} · Penghasilan FinKami {rupiah(sum('income'))}</p>
+        <p>{rows.filter(r => r.status === 'Sudah tercatat').length} sudah tercatat · {rows.filter(r => r.status === 'Belum ada di ERP').length} belum ada · {rows.filter(r => r.status.startsWith('Konflik') || r.status.startsWith('Tanggal')).length} perlu diperiksa · {rows.filter(r => r.hpp.total === null).length} HPP belum lengkap</p>
+        <p className="text-xs text-slate-500">Penghasilan FinKami bukan laba ERP. HPP di bawah memakai Master SKU ERP.</p>
+        <div className="mt-2 max-h-96 overflow-auto">
+          <table className="w-full text-left text-xs">
+            <thead><tr>{['No. Pesanan', 'Tanggal Dilepas', 'Status ERP', 'HPP ERP'].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead>
+            <tbody>{rows.map(r => <tr key={r.id} className="border-t"><td className="p-2">{r.id}</td><td className="p-2">{r.date}</td><td className="p-2">{r.status}</td><td className="p-2">{r.hpp.total === null ? r.hpp.missing.join(', ') : rupiah(r.hpp.total)}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </div>}
+    </section>
+  );
+}

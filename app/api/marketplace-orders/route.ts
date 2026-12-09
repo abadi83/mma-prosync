@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { listMarketplaceOrders, getMpSummary, listMpResi, upsertMarketplaceOrders, updateMarketplaceOrder, deleteAllMarketplaceOrders, deleteMarketplaceOrdersByCatatan, MarketplaceOrder } from '@/app/services/marketplaceOrderService';
+import { lookupMarketplaceOrders, listMarketplaceOrders, getMpSummary, listMpResi, upsertMarketplaceOrders, updateMarketplaceOrder, deleteAllMarketplaceOrders, deleteMarketplaceOrdersByCatatan, MarketplaceOrder } from '@/app/services/marketplaceOrderService';
 
 export const dynamic = 'force-dynamic';
 const json = (data: any, status = 200) => NextResponse.json(data, { status });
@@ -14,6 +14,11 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const view = searchParams.get('view') || 'list';
+    if (view === 'lookup') {
+      const ids = searchParams.getAll('id');
+      if (!ids.length || ids.length > 50 || ids.some(id => !id.trim() || id.length > 128)) return json({ error: 'Nomor pesanan tidak valid' }, 400);
+      return json(await lookupMarketplaceOrders(ids));
+    }
     if (view === 'summary') return json(await getMpSummary());
     if (view === 'resi') return json(await listMpResi());
     const limit = parseInt(searchParams.get('limit') || '0', 10) || 0;
