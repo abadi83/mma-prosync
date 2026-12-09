@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AUTH_COOKIE, verifyAuthToken } from '@/app/lib/authToken';
 import { pilot, readFinKamiPages } from '@/app/lib/finKamiPreview';
+import { getFinKamiKey } from '@/lib/finKamiSecret';
 
 export const dynamic = 'force-dynamic';
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -11,7 +12,9 @@ export async function GET(request: NextRequest) {
   const user = verifyAuthToken(request.cookies.get(AUTH_COOKIE)?.value);
   if (!user) return json({ error: 'Silakan login kembali.' }, 401);
   if (user.role !== 'admin' && !user.roles?.includes('admin')) return json({ error: 'Pengambilan langsung hanya tersedia untuk admin ERP.' }, 403);
-  const key = process.env.FINKAMI_API_KEY?.trim();
+  let key: string | undefined;
+  try { key = await getFinKamiKey(); }
+  catch { return json({ error: 'Konfigurasi kunci FinKami tidak bisa dibaca.' }, 503); }
   if (!key) return json({ error: 'Kunci baca-saja FinKami belum dikonfigurasi di server.' }, 503);
   const date = request.nextUrl.searchParams.get('date') ?? '';
   const time = Date.parse(`${date}T00:00:00Z`);

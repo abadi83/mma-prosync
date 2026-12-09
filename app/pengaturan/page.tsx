@@ -6,9 +6,12 @@ import { storageRemove } from '@/app/lib/idbStorage';
 import { useAgregasi } from '@/app/context/AgregasiContext';
 import { recordActivity } from '@/app/lib/recordActivity';
 
-type Tab = 'profil' | 'password' | 'toko' | 'harga' | 'akun' | 'data' | 'history';
+import { FinKamiSettings } from './FinKamiSettings';
+
+type Tab = 'profil' | 'password' | 'toko' | 'harga' | 'akun' | 'data' | 'history' | 'finkami';
 
 const TABS = [
+  { key: 'finkami' as const, label: 'Integrasi FinKami', icon: '🔗' },
   { key: 'profil' as const, label: 'Profil', icon: '👤' },
   { key: 'akun' as const, label: 'Akun & Role', icon: '🔑' },
   { key: 'password' as const, label: 'Ubah Password', icon: '🔒' },
@@ -65,6 +68,7 @@ export default function PengaturanPage() {
         {tab === 'toko' && <TokoTab />}
         {tab === 'harga' && <HargaKanalTab />}
         {tab === 'data' && <DataTab />}
+        {isAdmin && tab === 'finkami' && <FinKamiSettings />}
         {tab === 'history' && <HistoryAppTab isAdmin={isAdmin} />}
       </section>
     </main>
