@@ -22,7 +22,7 @@ export function readFinKamiPages(files: string[]) {
     const { order_id: id, payout_date: date, amount, fees, income } = r;
     const money = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
     if (typeof id !== 'string' || !id.trim() || !iso(date) || !money(amount) || !money(fees) || !money(income)) throw new Error('Ada pesanan dengan ID atau nominal tidak valid.');
-    return { id: id.trim(), date, amount, fees, income, items: r.items, moreItems: r.more_items };
+    return { id: id.trim(), date, orderDate: r.order_date, amount, fees, income, items: r.items, moreItems: r.more_items };
   });
   if (new Set(orders.map(o => o.id)).size !== orders.length) throw new Error('Ada nomor pesanan ganda. Periksa halaman FinKami sebelum melanjutkan.');
   return { from, to, orders, skipped: raw.length - orders.length };

@@ -14,11 +14,21 @@ export function FinKamiPreview() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function preview() {
+  const [date, setDate] = useState('');
+
+  async function preview(source: 'api' | 'files') {
     setBusy(true); setError(''); setResult(undefined);
     try {
-      if (files.some(f => f.size > 5 * 1024 * 1024)) throw new Error('Maksimal 5 MB per file JSON.');
-      const batch = readFinKamiPages(await Promise.all(files.map(f => f.text())));
+      let batch: ReturnType<typeof readFinKamiPages>;
+      if (source === 'api') {
+        const res = await fetch(`/api/finkami/preview?${new URLSearchParams({ date })}`, { cache: 'no-store' });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body?.error || 'Gagal mengambil data FinKami.');
+        batch = body;
+      } else {
+        if (files.some(f => f.size > 5 * 1024 * 1024)) throw new Error('Maksimal 5 MB per file JSON.');
+        batch = readFinKamiPages(await Promise.all(files.map(f => f.text())));
+      }
       const matches: Match[] = [];
       for (let i = 0; i < batch.orders.length; i += 50) {
         const params = new URLSearchParams({ view: 'lookup' });
@@ -47,9 +57,16 @@ export function FinKamiPreview() {
     <section className="mt-4 rounded-2xl border border-brand-100 bg-white p-4">
       <h3 className="text-sm font-bold text-slate-700">Pratinjau Impor FinKami</h3>
       <p className="mt-1 text-xs text-slate-600">Uji coba Shopee / Mitra Mulia Abadi. Pilih semua file JSON respons Postman sekaligus. Pratinjau tidak menyimpan pesanan atau mengubah laporan.</p>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs font-semibold">Tanggal Dilepas
+          <input type="date" className="rounded-lg border px-2 py-1" value={date} disabled={busy} onChange={e => setDate(e.target.value)} />
+        </label>
+        <button type="button" onClick={() => preview('api')} disabled={busy || !date} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Ambil dari FinKami</button>
+        <span className="text-xs text-slate-500">Akses admin ERP</span>
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <input aria-label="Halaman JSON FinKami" type="file" accept=".json,application/json" multiple disabled={busy} className="max-w-full text-sm" onChange={e => { setFiles(Array.from(e.target.files ?? [])); setResult(undefined); setError(''); }} />
-        <button type="button" onClick={preview} disabled={busy || !files.length} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Memeriksa…' : 'Tampilkan Pratinjau'}</button>
+        <button type="button" onClick={() => preview('files')} disabled={busy || !files.length} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Memeriksa…' : 'Tampilkan Pratinjau'}</button>
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
       {result && rows && <div className="mt-3 text-sm text-slate-700">
