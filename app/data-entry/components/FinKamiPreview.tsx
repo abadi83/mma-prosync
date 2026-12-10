@@ -4,17 +4,21 @@ import { useState } from 'react';
 import { useSkus } from '@/app/context/SkuContext';
 import { pilot, previewHpp, readFinKamiPages } from '@/app/lib/finKamiPreview';
 
+import { loadPayoutRange, type FinKamiDay } from '@/app/lib/finKamiRange';
+
 type Match = { noPesanan: string; marketplace: string; tokoNama: string; tanggal: string };
 const rupiah = (n: number) => `Rp ${n.toLocaleString('id-ID')}`;
 
 export function FinKamiPreview() {
   const { skus } = useSkus();
   const [files, setFiles] = useState<File[]>([]);
-  const [result, setResult] = useState<{ batch: ReturnType<typeof readFinKamiPages>; matches: Match[]; target: typeof pilot }>();
+  const [result, setResult] = useState<{ batch: ReturnType<typeof readFinKamiPages>; matches: Match[]; dates: string[]; target: typeof pilot }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const [date, setDate] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [progress, setProgress] = useState('');
   const [storeId, setStoreId] = useState(pilot.id);
   const [stores, setStores] = useState<{ id: string; name: string; target: { nama: string; marketplace: string } | null }[]>([]);
   async function loadStores() {
@@ -35,16 +39,21 @@ export function FinKamiPreview() {
     try {
       let batch: ReturnType<typeof readFinKamiPages>;
       let target = pilot;
+      let dates: string[] = [];
       if (source === 'api') {
-        const res = await fetch(`/api/finkami/preview?${new URLSearchParams({ date, storeId })}`, { cache: 'no-store' });
-        const body = await res.json();
-        if (!res.ok) throw new Error(body?.error || 'Gagal mengambil data FinKami.');
-        batch = body;
-        target = body.target;
+        const period = await loadPayoutRange(from, to || from, storeId, async date => {
+          setProgress(`Mengambil Tanggal Dilepas ${date}…`);
+          const res = await fetch(`/api/finkami/preview?${new URLSearchParams({ date, storeId })}`, { cache: 'no-store' });
+          const body = await res.json();
+          if (!res.ok) throw new Error(body?.error || 'Gagal mengambil data FinKami.');
+          return body as FinKamiDay;
+        });
+        ({ batch, dates, target } = period);
       } else {
         if (files.some(f => f.size > 5 * 1024 * 1024)) throw new Error('Maksimal 5 MB per file JSON.');
         batch = readFinKamiPages(await Promise.all(files.map(f => f.text())));
       }
+      setProgress('Mencocokkan pesanan dengan ERP…');
       const matches: Match[] = [];
       for (let i = 0; i < batch.orders.length; i += 50) {
         const params = new URLSearchParams({ view: 'lookup' });
@@ -55,10 +64,10 @@ export function FinKamiPreview() {
         if (!Array.isArray(data)) throw new Error('Respons pencocokan ERP tidak valid.');
         matches.push(...data);
       }
-      setResult({ batch, matches, target });
+      setResult({ batch, matches, dates, target });
     } catch (e) {
       setError(e instanceof SyntaxError ? 'File atau respons bukan JSON yang valid.' : e instanceof Error ? e.message : 'Pratinjau gagal.');
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setProgress(''); }
   }
 
   const master = new Map(skus.map(s => [s.sku.trim(), s.hargaBaru]));
@@ -81,22 +90,37 @@ export function FinKamiPreview() {
           </select>
         </label>
         <button type="button" disabled={busy} onClick={loadStores} className="rounded-lg border px-2 py-1 text-xs">Muat Toko Terpetakan</button>
-        <label className="flex flex-col gap-1 text-xs font-semibold">Tanggal Dilepas
-          <input type="date" className="rounded-lg border px-2 py-1" value={date} disabled={busy} onChange={e => setDate(e.target.value)} />
+        <label className="flex flex-col gap-1 text-xs font-semibold">Dari Tanggal Dilepas
+          <input type="date" className="rounded-lg border px-2 py-1" value={from} disabled={busy} onChange={e => { setFrom(e.target.value); setResult(undefined); }} />
         </label>
-        <button type="button" onClick={() => preview('api')} disabled={busy || !date} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Ambil dari FinKami</button>
-        <span className="text-xs text-slate-500">Akses admin ERP</span>
+        <label className="flex flex-col gap-1 text-xs font-semibold">Sampai Tanggal Dilepas
+          <input type="date" className="rounded-lg border px-2 py-1" value={to} min={from || undefined} disabled={busy} onChange={e => { setTo(e.target.value); setResult(undefined); }} />
+        </label>
+        <button type="button" onClick={() => preview('api')} disabled={busy || !from} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Ambil dari FinKami</button>
+        <span className="text-xs text-slate-500">Admin ERP · Maks. 7 hari per toko. Kosongkan tanggal akhir untuk 1 hari.</span>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <input aria-label="Halaman JSON FinKami" type="file" accept=".json,application/json" multiple disabled={busy} className="max-w-full text-sm" onChange={e => { setFiles(Array.from(e.target.files ?? [])); setResult(undefined); setError(''); }} />
         <button type="button" onClick={() => preview('files')} disabled={busy || !files.length} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Memeriksa…' : 'Tampilkan Pratinjau'}</button>
       </div>
+      {busy && progress && <p role="status" className="mt-2 text-sm text-slate-600">{progress}</p>}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
       {result && rows && <div className="mt-3 text-sm text-slate-700">
         <p role="status">{result.target.marketplace} / {result.target.toko} · Tanggal Dilepas: {result.batch.from} – {result.batch.to}. {rows.length} pesanan; {result.batch.skipped} baris tidak memenuhi kriteria pesanan cair.</p>
-        <p>Omzet {rupiah(sum('amount'))} · Fee {rupiah(sum('fees'))} · Penghasilan FinKami {rupiah(sum('income'))}</p>
+        <p>Total periode: Omzet {rupiah(sum('amount'))} · Fee {rupiah(sum('fees'))} · Penghasilan FinKami {rupiah(sum('income'))}</p>
         <p>{rows.filter(r => r.status === 'Sudah tercatat').length} sudah tercatat · {rows.filter(r => r.status === 'Belum ada di ERP').length} belum ada · {rows.filter(r => r.status.startsWith('Konflik') || r.status.startsWith('Tanggal')).length} perlu diperiksa · {rows.filter(r => r.hpp.total === null).length} HPP belum lengkap</p>
         <p className="text-xs text-slate-500">Penghasilan FinKami bukan laba ERP. HPP di bawah memakai Master SKU ERP.</p>
+        {result.dates.length > 0 && <div className="mt-2 overflow-auto">
+          <table className="w-full text-left text-xs">
+            <caption className="text-left font-semibold">Ringkasan harian</caption>
+            <thead><tr>{['Tanggal Dilepas', 'Pesanan', 'Omzet', 'Fee', 'Penghasilan FinKami'].map(h => <th scope="col" key={h} className="p-2">{h}</th>)}</tr></thead>
+            <tbody>{result.dates.map(day => {
+              const daily = rows.filter(r => r.date === day);
+              const total = (field: 'amount' | 'fees' | 'income') => rupiah(daily.reduce((n, r) => n + r[field], 0));
+              return <tr key={day} className="border-t"><td className="p-2">{day}</td><td className="p-2">{daily.length}</td><td className="p-2">{total('amount')}</td><td className="p-2">{total('fees')}</td><td className="p-2">{total('income')}</td></tr>;
+            })}</tbody>
+          </table>
+        </div>}
         <div className="mt-2 max-h-96 overflow-auto">
           <table className="w-full text-left text-xs">
             <thead><tr>{['No. Pesanan', 'Tanggal Dilepas', 'Status ERP', 'HPP ERP'].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead>
