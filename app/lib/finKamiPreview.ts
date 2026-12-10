@@ -1,10 +1,12 @@
+import { marketplaceKey } from './finKamiStores';
+
 export const pilot = { id: 'd1389211-c5ca-429c-9619-5c05ba36d57d', marketplace: 'Shopee', toko: 'Mitra Mulia Abadi' };
 
-export function readFinKamiPages(files: string[]) {
+export function readFinKamiPages(files: string[], expected = pilot) {
   const pages = files.map(text => JSON.parse(text.replace(/^\uFEFF/, '')).data);
   const first = pages[0];
-  if (!first || pages.some(d => d?.store?.id !== pilot.id || d.store.marketplace !== 'shopee' || d.date_basis !== 'payout_date')) {
-    throw new Error('Gunakan respons FinKami Shopee / Mitra Mulia Abadi dengan date_basis=payout_date.');
+  if (!first || pages.some(d => d?.store?.id !== expected.id || marketplaceKey(d.store.marketplace ?? "") !== marketplaceKey(expected.marketplace) || d.date_basis !== 'payout_date')) {
+    throw new Error('Gunakan respons toko FinKami yang dipilih dengan date_basis=payout_date.');
   }
   const { from, to } = first.period ?? {};
   const pg = first.pagination;

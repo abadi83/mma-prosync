@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 
+import { FinKamiMappings } from './FinKamiMappings';
+
 export function FinKamiSettings() {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string }>();
@@ -25,6 +27,7 @@ export function FinKamiSettings() {
   }
 
   return (
+    <>
     <form onSubmit={submit} className="flex flex-col gap-3">
       <h2 className="text-lg font-bold text-slate-800">Integrasi FinKami</h2>
       <p className="text-sm text-slate-600">Gunakan kunci Baca saja untuk Shopee / Mitra Mulia Abadi. Kunci lama hanya diganti setelah tes berhasil. Pengaturan ini tidak mengimpor pesanan.</p>
@@ -34,5 +37,7 @@ export function FinKamiSettings() {
       <button type="submit" disabled={busy} className="self-start rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Menguji…' : 'Uji & Simpan'}</button>
       {feedback && <p role={feedback.ok ? 'status' : 'alert'} className={feedback.ok ? 'text-emerald-700' : 'text-red-700'}>{feedback.message}</p>}
     </form>
+    <FinKamiMappings />
+    </>
   );
 }
