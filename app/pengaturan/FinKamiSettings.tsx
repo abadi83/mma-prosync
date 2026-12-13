@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 
 import { FinKamiMappings } from './FinKamiMappings';
+import { FinKamiScheduledPreview } from './FinKamiScheduledPreview';
 
 export function FinKamiSettings() {
   const [busy, setBusy] = useState(false);
@@ -37,6 +38,7 @@ export function FinKamiSettings() {
       <button type="submit" disabled={busy} className="self-start rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Menguji…' : 'Uji & Simpan'}</button>
       {feedback && <p role={feedback.ok ? 'status' : 'alert'} className={feedback.ok ? 'text-emerald-700' : 'text-red-700'}>{feedback.message}</p>}
     </form>
+    <FinKamiScheduledPreview />
     <FinKamiMappings />
     </>
   );
