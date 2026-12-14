@@ -5,6 +5,17 @@ type Identity = { marketplace: string; storeId: string; orderId: string };
 type Shipment = Identity & { tracking: string; courier: string };
 type Order = Identity & { status: string; items: readonly { sku: string; qty: number }[]; itemsComplete: boolean };
 
+const identityKey = (row: Identity) => JSON.stringify([marketplaceKey(row.marketplace), row.storeId.trim(), row.orderId.trim()]);
+
+export function reconcileFinKamiWarehouse(orders: readonly Order[], shipments: readonly Shipment[]) {
+  const orderKeys = new Set(orders.map(identityKey));
+  const shipmentKeys = new Set(shipments.map(identityKey));
+  const rows = orders.map(order => ({ order, inFile: shipmentKeys.has(identityKey(order)), result: matchFinKamiWarehouse(order, shipments) }));
+  const fileOnly = [...new Set(shipments.filter(row => !orderKeys.has(identityKey(row))).map(row => row.orderId.trim()))].sort();
+  return { rows, fileOnly, matchedNumbers: rows.filter(row => row.inFile).length, ready: rows.filter(row => row.result.status === 'matched').length };
+}
+
+
 export function matchFinKamiWarehouse<T extends Order>(order: T, shipments: readonly Shipment[]) {
   const marketplace = marketplaceKey(order.marketplace);
   const storeId = order.storeId.trim();
