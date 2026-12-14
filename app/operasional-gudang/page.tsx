@@ -272,7 +272,7 @@ function AgregasiDashboard() {
       </div>
       {err&&<p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{err}</p>}
       <PickingScanPreview rows={allRows} />
-      <FinKamiWarehousePilot rows={allRows} />
+      <FinKamiWarehousePilot />
 
       {allRows.length>0&&(<>
         <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">

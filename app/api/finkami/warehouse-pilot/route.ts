@@ -18,10 +18,6 @@ export async function GET(req: NextRequest) {
     const master = await getMarketplaceToko();
     const target = mapping && resolveStoreMapping(mapping, master);
     if (!key || !target) return json({ error: 'Atur kunci dan pemetaan toko FinKami pilot terlebih dahulu.' }, 422);
-    const alias = (name: string) => (name.split('—')[1]?.trim() || name.trim()).toLowerCase();
-    if (master.filter(s => marketplaceKey(s.marketplace) === marketplaceKey(target.marketplace) && alias(s.nama) === alias(target.nama)).length !== 1) {
-      return json({ error: 'Nama toko pada hasil upload ambigu.' }, 422);
-    }
     const date = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
     const params = new URLSearchParams({ from: date, to: date, date_basis: 'order_date', per_page: '50', page: '1' });
     const signal = AbortSignal.timeout(25_000);

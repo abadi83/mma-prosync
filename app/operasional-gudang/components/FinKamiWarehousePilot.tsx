@@ -1,15 +1,18 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import type { AgregasiRow } from '@/app/context/AgregasiContext';
-import { marketplaceKey, type ErpStore } from '@/app/lib/finKamiStores';
+import type { ErpStore } from '@/app/lib/finKamiStores';
+import { shipmentSessionKey } from '@/app/lib/finKamiShipmentUpload';
 import { matchFinKamiWarehouse } from '@/app/lib/finKamiWarehouseMatch';
 import { advancePilot } from '@/app/lib/finKamiPilotStage';
 
 type Snapshot = { date: string; store: ErpStore; orders: Parameters<typeof matchFinKamiWarehouse>[0][] };
-const alias = (name: string) => (name.split('—')[1]?.trim() || name.trim()).toLowerCase();
-
-export function FinKamiWarehousePilot({ rows }: { rows: AgregasiRow[] }) {
+export function FinKamiWarehousePilot() {
+  const [shipments, setShipments] = useState<Parameters<typeof matchFinKamiWarehouse>[1]>([]);
+  useEffect(() => {
+    try { setShipments(JSON.parse(sessionStorage.getItem(shipmentSessionKey) ?? '[]')); }
+    catch { setShipments([]); }
+  }, []);
   const [enabled, setEnabled] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState('');
@@ -37,20 +40,16 @@ export function FinKamiWarehousePilot({ rows }: { rows: AgregasiRow[] }) {
     return () => { stopped = true; clearTimeout(timer); controller.abort(); };
   }, [enabled]);
   const source = snapshot?.orders.find(o => o.orderId === selection);
-  const result = source && snapshot && matchFinKamiWarehouse(source, rows.map(r => ({
-    marketplace: r.marketplace,
-    storeId: marketplaceKey(r.marketplace) === marketplaceKey(snapshot.store.marketplace) && r.namaToko.trim().toLowerCase() === alias(snapshot.store.nama) ? snapshot.store.id : '',
-    orderId: r.noPesanan, tracking: r.noResi, courier: r.kurir,
-  })));
+  const result = source && matchFinKamiWarehouse(source, shipments);
   const order = result?.status === 'matched' ? result.order : undefined;
   const labels = ['Menunggu scan', 'Dipicking', 'QC', 'Packing', 'Selesai simulasi'];
   return <section className="my-3 space-y-2 rounded-xl border p-3">
     <h3 className="font-semibold">Simulasi gudang FinKami · satu toko</h3>
-    <p className="text-sm">Simulasi tidak mengubah antrean aktif, stok, atau laporan. FinKami ditarik tiap 5 menit selama panel aktif. Gunakan upload Pesanan Marketplace yang sudah ada untuk resi dan kurir.</p>
+    <p className="text-sm">Simulasi tidak mengubah antrean aktif, stok, atau laporan. FinKami ditarik tiap 5 menit selama panel aktif. Untuk resi dan kurir, gunakan Upload Pelengkap FinKami di Data Entry pada tab browser ini.</p>
     {!enabled && <button className="rounded border px-3 py-1" onClick={() => setEnabled(true)}>Mulai pilot (admin)</button>}
     {error && <p role="alert">{error}</p>}
     {enabled && !error && !snapshot && <p>Menarik pesanan FinKami…</p>}
-    {snapshot && <label className="block">Pesanan FinKami · {snapshot.store.nama} · {snapshot.date}
+    {snapshot && <label className="block">Pesanan FinKami · {snapshot.store.nama} · {snapshot.date} · {snapshot.orders.length} pesanan dari FinKami
       <select className="ml-2 rounded border" value={selection} onChange={e => { setSelection(e.target.value); setStage(0); setCode(''); setResi(''); setMessage(''); }}>
         <option value="">Pilih satu pesanan</option>
         {snapshot.orders.map(o => <option key={o.orderId} value={o.orderId}>{o.orderId} — {o.status || 'Status kosong'}</option>)}

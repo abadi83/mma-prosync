@@ -13,6 +13,7 @@ import { getJSON } from '@/app/lib/idbStorage';
 import { pushToDataServer } from '@/app/lib/dataApi';
 import { NewsMmaTab } from '@/app/data-entry/components/NewsMmaTab';
 
+import { FinKamiShipmentUpload } from './components/FinKamiShipmentUpload';
 import { FinKamiPreview } from '@/app/data-entry/components/FinKamiPreview';
 
 type Tab = 'shopee' | 'operasional' | 'keuangan' | 'riwayat' | 'news';
@@ -171,7 +172,7 @@ export default function DataEntryPage() {
       </nav>
 
       <section className="card-blue">
-        {tab==='shopee' && <PesananShopee />}
+        {tab==='shopee' && <><FinKamiShipmentUpload /><PesananShopee /></>}
         {tab==='operasional' && <InputOperasional />}
         {tab==='keuangan' && bolehKeuangan && <InputKeuangan />}
         {tab==='keuangan' && !bolehKeuangan && (
