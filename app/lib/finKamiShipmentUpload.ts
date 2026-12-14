@@ -1,6 +1,5 @@
 import type { ErpStore } from './finKamiStores';
 
-export const shipmentSessionKey = 'mma_finkami_shipment_pilot';
 export function parseShipmentUpload(rows: unknown[][], store: ErpStore) {
   const headers = (rows[0] ?? []).map(v => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''));
   const find = (...aliases: string[]) => headers.findIndex(h => aliases.includes(h));

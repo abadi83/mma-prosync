@@ -6,12 +6,14 @@ import { getMarketplaceToko } from '@/app/services/marketplaceTokoService';
 import { getFinKamiKey } from '@/lib/finKamiSecret';
 import { getStoreMapping } from '@/lib/finKamiStores';
 
+import { readShipments } from "@/lib/finKamiShipmentStorage";
+
 export const dynamic = 'force-dynamic';
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function GET(req: NextRequest) {
   const user = verifyAuthToken(req.cookies.get(AUTH_COOKIE)?.value);
-  if (!user || (user.role !== 'admin' && !user.roles?.includes('admin'))) return json({ error: 'Khusus admin ERP.' }, 403);
+  if (!user?.sub || !user.tokoId || (user.role !== 'admin' && !user.roles?.includes('admin'))) return json({ error: 'Khusus admin ERP.' }, 403);
   try {
     const key = await getFinKamiKey();
     const mapping = await getStoreMapping(pilot.id);
@@ -47,6 +49,6 @@ export async function GET(req: NextRequest) {
       }
     }
     if (count !== total) throw new Error();
-    return json({ date, store: target, orders });
+    return json({ date, store: target, orders, shipments: await readShipments(user, target.id) });
   } catch { return json({ error: 'Penarikan FinKami gagal atau data tidak lengkap (maks. 500 baris per hari).' }, 502); }
 }

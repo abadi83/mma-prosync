@@ -2,17 +2,11 @@
 
 import React, { useEffect, useState } from 'react';
 import type { ErpStore } from '@/app/lib/finKamiStores';
-import { shipmentSessionKey } from '@/app/lib/finKamiShipmentUpload';
 import { matchFinKamiWarehouse } from '@/app/lib/finKamiWarehouseMatch';
 import { advancePilot } from '@/app/lib/finKamiPilotStage';
 
-type Snapshot = { date: string; store: ErpStore; orders: Parameters<typeof matchFinKamiWarehouse>[0][] };
+type Snapshot = { date: string; store: ErpStore; shipments: Parameters<typeof matchFinKamiWarehouse>[1]; orders: Parameters<typeof matchFinKamiWarehouse>[0][] };
 export function FinKamiWarehousePilot() {
-  const [shipments, setShipments] = useState<Parameters<typeof matchFinKamiWarehouse>[1]>([]);
-  useEffect(() => {
-    try { setShipments(JSON.parse(sessionStorage.getItem(shipmentSessionKey) ?? '[]')); }
-    catch { setShipments([]); }
-  }, []);
   const [enabled, setEnabled] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState('');
@@ -40,12 +34,12 @@ export function FinKamiWarehousePilot() {
     return () => { stopped = true; clearTimeout(timer); controller.abort(); };
   }, [enabled]);
   const source = snapshot?.orders.find(o => o.orderId === selection);
-  const result = source && matchFinKamiWarehouse(source, shipments);
+  const result = source && snapshot && matchFinKamiWarehouse(source, snapshot.shipments);
   const order = result?.status === 'matched' ? result.order : undefined;
   const labels = ['Menunggu scan', 'Dipicking', 'QC', 'Packing', 'Selesai simulasi'];
   return <section className="my-3 space-y-2 rounded-xl border p-3">
     <h3 className="font-semibold">Simulasi gudang FinKami · satu toko</h3>
-    <p className="text-sm">Simulasi tidak mengubah antrean aktif, stok, atau laporan. FinKami ditarik tiap 5 menit selama panel aktif. Untuk resi dan kurir, gunakan Upload Pelengkap FinKami di Data Entry pada tab browser ini.</p>
+    <p className="text-sm">Simulasi tidak mengubah antrean aktif, stok, atau laporan. FinKami ditarik tiap 5 menit selama panel aktif. Untuk resi dan kurir, gunakan Upload Pelengkap FinKami di Data Entry dengan akun admin yang sama.</p>
     {!enabled && <button className="rounded border px-3 py-1" onClick={() => setEnabled(true)}>Mulai pilot (admin)</button>}
     {error && <p role="alert">{error}</p>}
     {enabled && !error && !snapshot && <p>Menarik pesanan FinKami…</p>}
