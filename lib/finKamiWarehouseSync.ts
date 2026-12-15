@@ -21,14 +21,17 @@ export async function readWarehouseSync(): Promise<Snapshot | null> {
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
 }
 
+class RateLimited extends Error {}
+
 async function pullDay(store: FinKamiStore, date: string, key: string) {
-  const signal = AbortSignal.timeout(20_000);
   const params = new URLSearchParams({ from: date, to: date, date_basis: 'order_date', per_page: '50' });
   let pages = 1, total = 0, count = 0;
   const orders: Order[] = [];
   for (let page = 1; page <= pages; page++) {
     params.set('page', String(page));
-    const res = await fetch(`https://api.finkami.com/stores/${store.id}/orders?${params}`, { headers: { Authorization: `Bearer ${key}` }, redirect: 'error', cache: 'no-store', signal });
+    await new Promise(resolve => setTimeout(resolve, 3200));
+    const res = await fetch(`https://api.finkami.com/stores/${store.id}/orders?${params}`, { headers: { Authorization: `Bearer ${key}` }, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+    if (res.status === 429) throw new RateLimited();
     if (!res.ok) throw new Error('FinKami request failed');
     const { data } = await res.json();
     const p = data?.pagination;
@@ -63,14 +66,19 @@ export async function syncWarehouse(now = new Date()) {
   } catch { discoveryFailed = true; }
   const result: Snapshot = { attemptedAt, discoveryFailed, stores: [] };
   if (discoveryFailed) result.stores = (previous?.stores ?? []).map(s => ({ ...s, failed: true }));
-  else for (const store of stores) {
+  let limited = false;
+  if (!discoveryFailed) for (const store of stores) {
     const old = previous?.stores.find(s => s.id === store.id && marketplaceKey(s.marketplace) === marketplaceKey(store.marketplace));
     try {
+      if (limited) throw new RateLimited();
       const orders = [];
       for (const date of dates) orders.push(...await pullDay(store, date, key!));
       if (new Set(orders.map(o => o.orderId)).size !== orders.length) throw new Error('Duplicate order ID');
       result.stores.push({ ...store, failed: false, batch: { from: dates[0], to: dates[2], syncedAt: new Date().toISOString(), orders } });
-    } catch { result.stores.push({ ...store, failed: true, batch: old?.batch }); }
+    } catch (error) {
+      if (error instanceof RateLimited) limited = true;
+      result.stores.push({ ...store, failed: true, batch: old?.batch });
+    }
   }
   await mkdir(directory(), { recursive: true, mode: 0o700 });
   const tmp = join(directory(), randomUUID());
