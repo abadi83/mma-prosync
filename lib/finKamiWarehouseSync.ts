@@ -7,6 +7,23 @@ import { getFinKamiKey } from './finKamiSecret';
 import { listFinKamiStores } from './finKamiStores';
 
 type Order = { orderId: string; status: string; items: { sku: string; qty: number }[]; itemsComplete: boolean };
+export function deduplicateWarehouseOrders(orders: readonly Order[]): Order[] {
+  const unique = new Map<string, Order>();
+  const conflicted = new Set<string>();
+  const signature = (order: Order) => JSON.stringify([
+    order.status.trim().toLowerCase(), order.itemsComplete,
+    order.items.map(({ sku, qty }) => JSON.stringify([sku.trim(), qty])).sort(),
+  ]);
+  for (const order of orders) {
+    const previous = unique.get(order.orderId);
+    if (!previous) unique.set(order.orderId, order);
+    else if (signature(previous) !== signature(order)) conflicted.add(order.orderId);
+  }
+  return [...unique.values()].map(order => conflicted.has(order.orderId)
+    ? { ...order, status: 'Perlu ditinjau (data FinKami berbeda)', items: [], itemsComplete: false }
+    : order);
+}
+
 type Batch = { from: string; to: string; syncedAt: string; orders: Order[] };
 type Snapshot = { attemptedAt: string; discoveryFailed: boolean; stores: (FinKamiStore & { failed: boolean; batch?: Batch })[] };
 const directory = () => join(homedir(), '.mma-prosync-secrets');
@@ -73,8 +90,7 @@ export async function syncWarehouse(now = new Date()) {
       if (limited) throw new RateLimited();
       const orders = [];
       for (const date of dates) orders.push(...await pullDay(store, date, key!));
-      if (new Set(orders.map(o => o.orderId)).size !== orders.length) throw new Error('Duplicate order ID');
-      result.stores.push({ ...store, failed: false, batch: { from: dates[0], to: dates[2], syncedAt: new Date().toISOString(), orders } });
+      result.stores.push({ ...store, failed: false, batch: { from: dates[0], to: dates[2], syncedAt: new Date().toISOString(), orders: deduplicateWarehouseOrders(orders) } });
     } catch (error) {
       if (error instanceof RateLimited) limited = true;
       result.stores.push({ ...store, failed: true, batch: old?.batch });
