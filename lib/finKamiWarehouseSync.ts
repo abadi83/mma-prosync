@@ -6,12 +6,12 @@ import { marketplaceKey, type FinKamiStore } from '../app/lib/finKamiStores';
 import { getFinKamiKey } from './finKamiSecret';
 import { listFinKamiStores } from './finKamiStores';
 
-type Order = { orderId: string; status: string; items: { sku: string; qty: number }[]; itemsComplete: boolean };
+type Order = { orderId: string; status: string; amount?: number | null; items: { sku: string; qty: number }[]; itemsComplete: boolean };
 export function deduplicateWarehouseOrders(orders: readonly Order[]): Order[] {
   const unique = new Map<string, Order>();
   const conflicted = new Set<string>();
   const signature = (order: Order) => JSON.stringify([
-    order.status.trim().toLowerCase(), order.itemsComplete,
+    order.status.trim().toLowerCase(), order.itemsComplete, order.amount ?? null,
     order.items.map(({ sku, qty }) => JSON.stringify([sku.trim(), qty])).sort(),
   ]);
   for (const order of orders) {
@@ -61,7 +61,7 @@ async function pullDay(store: FinKamiStore, date: string, key: string) {
       if (row?.row_type !== 'order') continue;
       if (typeof row.order_id !== 'string' || !row.order_id.trim()) throw new Error('Missing order ID');
       const items: Order['items'] = (Array.isArray(row.items) ? row.items : []).map((item: { sku?: unknown; actual_quantity?: unknown } | null) => ({ sku: typeof item?.sku === 'string' ? item.sku : '', qty: typeof item?.actual_quantity === 'number' ? item.actual_quantity : 0 }));
-      orders.push({ orderId: row.order_id.trim(), status: typeof row.status === 'string' ? row.status : '', items, itemsComplete: row.more_items === 0 });
+      orders.push({ amount: typeof row.amount === 'number' && Number.isFinite(row.amount) && row.amount >= 0 ? row.amount : null, orderId: row.order_id.trim(), status: typeof row.status === 'string' ? row.status : '', items, itemsComplete: row.more_items === 0 });
     }
   }
   if (count !== total) throw new Error('Incomplete FinKami page');
