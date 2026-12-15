@@ -1,5 +1,6 @@
 'use client';
 
+import { FinKamiEstimate } from '@/app/components/FinKamiEstimate';
 import React, { useEffect } from 'react';
 import { SalesSummary } from '@/app/components/SalesSummary';
 import { ShortcutModule } from '@/app/components/ShortcutModule';
@@ -55,6 +56,7 @@ export default function HomePage() {
           Terakhir diperbarui: {lastUpdated.toLocaleTimeString('id-ID')}
         </p>
       </header>
+      {roles.includes('admin') && <FinKamiEstimate />}
 
       {/* ── Berita Marketplace & E-Commerce (Google News) ── */}
       <BeritaSection />

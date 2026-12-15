@@ -1,5 +1,6 @@
 'use client';
 
+import { FinKamiEstimate } from '@/app/components/FinKamiEstimate';
 import React, { useEffect, useState } from 'react';
 import type { summarizeFinKamiStores } from '@/app/lib/finKamiStoreSummary';
 
@@ -43,5 +44,6 @@ export function FinKamiStoreSummary() {
         </tr>)}</tbody>
       </table></div>}
     </>}
+    {summary && <FinKamiEstimate warehouse />}
   </section>;
 }
