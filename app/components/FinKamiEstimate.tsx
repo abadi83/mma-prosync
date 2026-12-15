@@ -27,7 +27,7 @@ export function FinKamiEstimate({ warehouse = false }: { warehouse?: boolean }) 
   const partial = data?.incomplete || data?.stores.some(s => s.incomplete) || missing > 0 || review > 0;
   return <section className="space-y-2 rounded-xl border bg-white p-4">
     <h2 className="font-semibold">{warehouse ? 'Rincian pesanan FinKami' : 'Potensi Penjualan Kotor · FinKami'}</h2>
-    <p className="text-sm">Hari ini dan dua hari sebelumnya (WIB). Estimasi pesanan Perlu Dikirim memakai harga jual Master SKU, bukan harga transaksi, dana cair, atau laba.</p>
+    <p className="text-sm">Hari ini dan dua hari sebelumnya (WIB). Estimasi pesanan Perlu Dikirim memakai nominal FinKami (amount) sebelum beban marketplace, bukan dana cair atau laba.</p>
     {error ? <p>Data tidak tersedia.</p> : !data ? <p>Memuat…</p> : <>
       {!warehouse && <p className="text-lg font-semibold">{partial ? 'Subtotal terhitung: ' : ''}{priced.length ? rupiah(priced.reduce((n, o) => n + (o.total ?? 0), 0)) : '—'}</p>}
       <p className="text-sm">{priced.length} pesanan terhitung · {missing} belum dapat dihitung · {review} perlu ditinjau{partial ? ' · Cakupan belum lengkap' : ''}.</p>
@@ -36,9 +36,9 @@ export function FinKamiEstimate({ warehouse = false }: { warehouse?: boolean }) 
         return <details key={store.storeId} className="rounded border p-2">
           <summary className="cursor-pointer">{store.marketplace} · {store.name} · {group ? `${group.orders.length} pesanan` : 'Data belum lengkap atau tidak segar'}</summary>
           {group?.orders.map(order => <details key={order.orderId} className="border-t p-2">
-            <summary className="cursor-pointer">{order.orderId} · {order.status || 'Status kosong'} · {order.total !== null ? rupiah(order.total) : order.ready ? 'Belum dapat dihitung' : 'Tidak masuk estimasi'}</summary>
+            <summary className="cursor-pointer">{order.orderId} · {order.status || 'Status kosong'} · {order.total !== null ? rupiah(order.total) : order.ready ? 'Nominal FinKami belum tersedia' : 'Tidak masuk estimasi'}</summary>
             {!order.items.length && <p>Rincian item tidak tersedia.</p>}
-            <ul>{order.items.map((item, i) => <li key={i}>{item.sku || 'SKU kosong'} × {item.qty} · {item.price === null ? 'Harga tidak tersedia' : `${rupiah(item.price)}/unit`}</li>)}</ul>
+            <ul>{order.items.map((item, i) => <li key={i}>{item.sku || 'SKU kosong'} × {item.qty}</li>)}</ul>
           </details>)}
         </details>;
       })}
