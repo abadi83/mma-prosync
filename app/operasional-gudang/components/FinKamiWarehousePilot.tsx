@@ -5,7 +5,7 @@ import type { ErpStore } from '@/app/lib/finKamiStores';
 import { matchFinKamiWarehouse, reconcileFinKamiWarehouse } from '@/app/lib/finKamiWarehouseMatch';
 import { advancePilot } from '@/app/lib/finKamiPilotStage';
 
-type Snapshot = { date: string; store: ErpStore; shipments: Parameters<typeof matchFinKamiWarehouse>[1]; orders: Parameters<typeof matchFinKamiWarehouse>[0][] };
+type Snapshot = { date: string; syncedAt: string; stale: boolean; store: ErpStore; shipments: Parameters<typeof matchFinKamiWarehouse>[1]; orders: Parameters<typeof matchFinKamiWarehouse>[0][] };
 export function FinKamiWarehousePilot() {
   const [enabled, setEnabled] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -35,21 +35,23 @@ export function FinKamiWarehousePilot() {
   }, [enabled]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const reconciliation = React.useMemo(() => snapshot && reconcileFinKamiWarehouse(snapshot.orders, snapshot.shipments), [snapshot]);
+  const reconciliation = React.useMemo(() => snapshot && reconcileFinKamiWarehouse(snapshot.orders, snapshot.shipments, true), [snapshot]);
   const source = reconciliation?.rows.find(row => row.order.orderId === selection);
   const result = source?.result;
   const selectOrder = (id: string) => { setSelection(id); setStage(0); setCode(''); setResi(''); setMessage(''); };
   const reason = { matched: 'Siap simulasi', invalid_identity: 'Identitas tidak valid', not_ready: 'Belum siap kirim', invalid_items: 'SKU atau qty belum lengkap', missing_shipment: 'Resi atau kurir belum lengkap', shipment_conflict: 'Resi atau kurir bentrok' };
   const includesSearch = (id: string) => id.toLowerCase().includes(search.trim().toLowerCase());
-  const order = result?.status === 'matched' ? result.order : undefined;
+  const order = !snapshot?.stale && result?.status === 'matched' ? result.order : undefined;
   const labels = ['Menunggu scan', 'Dipicking', 'QC', 'Packing', 'Selesai simulasi'];
   return <section className="my-3 space-y-2 rounded-xl border p-3">
     <h3 className="font-semibold">Simulasi gudang FinKami · satu toko</h3>
-    <p className="text-sm">Simulasi tidak mengubah antrean aktif, stok, atau laporan. FinKami ditarik tiap 5 menit selama panel aktif. Untuk resi dan kurir, gunakan Upload Pelengkap FinKami di Data Entry dengan akun admin yang sama.</p>
+    <p className="text-sm">Simulasi tidak mengubah antrean aktif, stok, atau laporan. Panel membaca hasil sinkronisasi server. Untuk resi dan kurir, gunakan Upload Pelengkap FinKami di Data Entry dengan akun admin yang sama.</p>
     {!enabled && <button className="rounded border px-3 py-1" onClick={() => setEnabled(true)}>Mulai pilot (admin)</button>}
     {error && <p role="alert">{error}</p>}
     {enabled && !error && !snapshot && <p>Menarik pesanan FinKami…</p>}
     {snapshot && reconciliation && <div className="space-y-2">
+      <p>Sinkron terakhir: {new Date(snapshot.syncedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>
+      {snapshot.stale && <p role="alert">Data terakhir tidak segar. Simulasi scan dinonaktifkan.</p>}
       <h4 className="font-semibold">Rekonsiliasi pesanan · {snapshot.store.nama} · {snapshot.date}</h4>
       <p className="text-sm">FinKami: {snapshot.orders.length} · Nomor cocok: {reconciliation.matchedNumbers} · Hanya FinKami: {snapshot.orders.length - reconciliation.matchedNumbers} · Hanya file: {reconciliation.fileOnly.length} · Siap simulasi: {reconciliation.ready}</p>
       <div className="flex flex-wrap gap-2">
@@ -68,7 +70,7 @@ export function FinKamiWarehousePilot() {
           <tbody>{reconciliation.rows.filter(row => includesSearch(row.order.orderId) && (filter === 'all' || row.inFile === (filter === 'matched'))).map(({ order, inFile, result }) => <tr key={order.orderId} className="border-t">
             <td className="p-2 font-mono">{order.orderId}</td><td className="p-2">{order.status || 'Status kosong'}</td>
             <td className="p-2">{inFile ? 'Nomor cocok' : 'Tidak ada di pelengkap'}</td><td className="p-2">{reason[result.status]}</td>
-            <td className="p-2">{result.status === 'matched' && <button type="button" className="rounded border px-2" onClick={() => selectOrder(order.orderId)}>{selection === order.orderId ? 'Dipilih' : 'Pilih'}</button>}</td>
+            <td className="p-2">{!snapshot.stale && result.status === 'matched' && <button type="button" className="rounded border px-2" onClick={() => selectOrder(order.orderId)}>{selection === order.orderId ? 'Dipilih' : 'Pilih'}</button>}</td>
           </tr>)}</tbody>
         </table>
         {!reconciliation.rows.some(row => includesSearch(row.order.orderId) && (filter === 'all' || row.inFile === (filter === 'matched'))) && <p className="p-2">Tidak ada pesanan yang sesuai.</p>}
@@ -77,7 +79,7 @@ export function FinKamiWarehousePilot() {
     {selection && snapshot && !source && <p>Pesanan tidak ada di hasil terbaru.</p>}
     {result && result.status !== 'matched' && <p role="status">{({ invalid_identity: 'Identitas pesanan tidak valid.', not_ready: 'FinKami tidak menandai pesanan siap kirim.', invalid_items: 'SKU atau qty FinKami belum lengkap.', missing_shipment: 'Resi dan kurir belum ditemukan untuk toko ini.', shipment_conflict: 'Resi atau kurir bentrok.' })[result.status]}</p>}
     {order && <>
-      <p>{order.tracking} · {order.courier}</p>
+      <p>{order.tracking || 'Belum ada resi'} · {order.courier}</p>
       <ul>{order.items.map((item, i) => <li key={i}>{item.sku} × {item.qty}</li>)}</ul>
       <p>Status simulasi: <strong>{labels[stage]}</strong></p>
       <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); const next = advancePilot(stage, 'scan', order, code, resi); setStage(next.stage); setMessage(next.error || 'Scan valid.'); }}>

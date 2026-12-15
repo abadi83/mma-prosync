@@ -1,0 +1,80 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { marketplaceKey, type FinKamiStore } from '../app/lib/finKamiStores';
+import { getFinKamiKey } from './finKamiSecret';
+import { listFinKamiStores } from './finKamiStores';
+
+type Order = { orderId: string; status: string; items: { sku: string; qty: number }[]; itemsComplete: boolean };
+type Batch = { from: string; to: string; syncedAt: string; orders: Order[] };
+type Snapshot = { attemptedAt: string; discoveryFailed: boolean; stores: (FinKamiStore & { failed: boolean; batch?: Batch })[] };
+const directory = () => join(homedir(), '.mma-prosync-secrets');
+const filename = () => join(directory(), 'warehouse-orders.json');
+export const warehouseDates = (now: Date) => {
+  const date = now.getTime() + 7 * 3600_000;
+  return [2, 1, 0].map(offset => new Date(date - offset * 86400_000).toISOString().slice(0, 10));
+};
+
+export async function readWarehouseSync(): Promise<Snapshot | null> {
+  try { return JSON.parse(await readFile(filename(), 'utf8')); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
+}
+
+async function pullDay(store: FinKamiStore, date: string, key: string) {
+  const signal = AbortSignal.timeout(20_000);
+  const params = new URLSearchParams({ from: date, to: date, date_basis: 'order_date', per_page: '50' });
+  let pages = 1, total = 0, count = 0;
+  const orders: Order[] = [];
+  for (let page = 1; page <= pages; page++) {
+    params.set('page', String(page));
+    const res = await fetch(`https://api.finkami.com/stores/${store.id}/orders?${params}`, { headers: { Authorization: `Bearer ${key}` }, redirect: 'error', cache: 'no-store', signal });
+    if (!res.ok) throw new Error('FinKami request failed');
+    const { data } = await res.json();
+    const p = data?.pagination;
+    const n = p?.total_rows === 0 && p.total_pages === 0 ? 1 : p?.total_pages;
+    if (data?.store?.id !== store.id || marketplaceKey(data.store.marketplace) !== marketplaceKey(store.marketplace) || data.date_basis !== 'order_date' || data.period?.from !== date || data.period?.to !== date || p?.page !== page || !Number.isInteger(n) || n < 1 || n > 10 || !Number.isInteger(p.total_rows) || p.total_rows < 0 || p.total_rows > 500 || !Array.isArray(data.orders)) throw new Error('Invalid FinKami page');
+    if (page === 1) { pages = n; total = p.total_rows; }
+    if (pages !== n || total !== p.total_rows) throw new Error('Pagination changed');
+    count += data.orders.length;
+    for (const row of data.orders) {
+      if (row?.row_type !== 'order') continue;
+      if (typeof row.order_id !== 'string' || !row.order_id.trim()) throw new Error('Missing order ID');
+      const items: Order['items'] = (Array.isArray(row.items) ? row.items : []).map((item: { sku?: unknown; actual_quantity?: unknown } | null) => ({ sku: typeof item?.sku === 'string' ? item.sku : '', qty: typeof item?.actual_quantity === 'number' ? item.actual_quantity : 0 }));
+      orders.push({ orderId: row.order_id.trim(), status: typeof row.status === 'string' ? row.status : '', items, itemsComplete: row.more_items === 0 });
+    }
+  }
+  if (count !== total) throw new Error('Incomplete FinKami page');
+  return orders;
+}
+
+export async function syncWarehouse(now = new Date()) {
+  const previous = await readWarehouseSync();
+  const attemptedAt = now.toISOString();
+  const dates = warehouseDates(now);
+  let stores: FinKamiStore[] = [];
+  let key: string | undefined;
+  let discoveryFailed = false;
+  try {
+    key = await getFinKamiKey();
+    if (!key) throw new Error('Missing key');
+    stores = await listFinKamiStores(key, true);
+    if (!stores.length) throw new Error('Empty store list');
+  } catch { discoveryFailed = true; }
+  const result: Snapshot = { attemptedAt, discoveryFailed, stores: [] };
+  if (discoveryFailed) result.stores = (previous?.stores ?? []).map(s => ({ ...s, failed: true }));
+  else for (const store of stores) {
+    const old = previous?.stores.find(s => s.id === store.id && marketplaceKey(s.marketplace) === marketplaceKey(store.marketplace));
+    try {
+      const orders = [];
+      for (const date of dates) orders.push(...await pullDay(store, date, key!));
+      if (new Set(orders.map(o => o.orderId)).size !== orders.length) throw new Error('Duplicate order ID');
+      result.stores.push({ ...store, failed: false, batch: { from: dates[0], to: dates[2], syncedAt: new Date().toISOString(), orders } });
+    } catch { result.stores.push({ ...store, failed: true, batch: old?.batch }); }
+  }
+  await mkdir(directory(), { recursive: true, mode: 0o700 });
+  const tmp = join(directory(), randomUUID());
+  try { await writeFile(tmp, JSON.stringify(result), { flag: 'wx', mode: 0o600 }); await rename(tmp, filename()); }
+  finally { await unlink(tmp).catch(() => {}); }
+  return result;
+}
