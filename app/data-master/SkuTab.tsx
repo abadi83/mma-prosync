@@ -1,5 +1,6 @@
 'use client';
 import { todayLocal } from '@/app/lib/dateLocal';
+import { SkuPricingNote } from './SkuPricingNote';
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import * as XLSX from 'xlsx';
@@ -708,6 +709,8 @@ export function SkuTab() {
           </div>
 
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Harga Jual {f.hargaJual && <span className="text-emerald-500">✓ Auto</span>}</span><input type="number" value={f.hargaJual} onChange={e => setHargaJual(e.target.value)} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
+          {editId && <SkuPricingNote key={editId} id={editId} cost={+f.hargaBaru} price={+f.hargaJual} discounted={+f.hargaDiskon} discountPercent={+f.diskonPersen} />}
+
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Diskon (%)</span><input type="number" min="0" max="100" step="0.1" value={f.diskonPersen} onChange={e => setDiskonPersen(e.target.value)} placeholder="cth: 20" className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Harga Discount {f.hargaDiskon && +f.hargaDiskon > 0 && <span className={`text-[10px] ${hargaDiskonManual.current ? 'text-slate-400' : 'text-emerald-500'}`}>{hargaDiskonManual.current ? '✏️ Manual' : `✓ Auto = Harga Jual − ${+f.diskonPersen || 0}%`}</span>}</span><input type="number" value={f.hargaDiskon} onChange={e => setHargaDiskon(e.target.value)} className="rounded-xl border border-emerald-200 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Min Stok</span><input type="number" value={f.minStok} onChange={e => setF({ ...f, minStok: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
