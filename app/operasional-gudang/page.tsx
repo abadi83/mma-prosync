@@ -9,6 +9,7 @@ import { computeBelanjaOrders, skuInventoryStatus } from '@/app/lib/belanja';
 import { parsePickingInput } from '@/app/lib/pickingInput';
 import { PickingScanPreview } from './components/PickingScanPreview';
 import { FinKamiWarehousePilot } from './components/FinKamiWarehousePilot';
+import { FinKamiStoreSummary } from './components/FinKamiStoreSummary';
 import { useSuppliers } from '@/app/hooks/useSuppliers';
 import { recordOpLog } from '@/app/lib/recordOpLog';
 import { recordActivity } from '@/app/lib/recordActivity';
@@ -272,6 +273,7 @@ function AgregasiDashboard() {
       </div>
       {err&&<p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{err}</p>}
       <PickingScanPreview rows={allRows} />
+      <FinKamiStoreSummary />
       <FinKamiWarehousePilot />
 
       {allRows.length>0&&(<>
