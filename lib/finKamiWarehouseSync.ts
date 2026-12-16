@@ -25,12 +25,12 @@ export function deduplicateWarehouseOrders(orders: readonly Order[]): Order[] {
 }
 
 type Batch = { from: string; to: string; syncedAt: string; orders: Order[] };
-type Snapshot = { attemptedAt: string; discoveryFailed: boolean; stores: (FinKamiStore & { failed: boolean; batch?: Batch })[] };
+type Snapshot = { attemptedAt: string; discoveryFailed: boolean; retryAt?: number; stores: (FinKamiStore & { failed: boolean; batch?: Batch })[] };
 const directory = () => join(homedir(), '.mma-prosync-secrets');
 const filename = () => join(directory(), 'warehouse-orders.json');
 export const warehouseDates = (now: Date) => {
   const date = now.getTime() + 7 * 3600_000;
-  return [2, 1, 0].map(offset => new Date(date - offset * 86400_000).toISOString().slice(0, 10));
+  return [1, 0].map(offset => new Date(date - offset * 86400_000).toISOString().slice(0, 10));
 };
 
 export async function readWarehouseSync(): Promise<Snapshot | null> {
@@ -38,7 +38,20 @@ export async function readWarehouseSync(): Promise<Snapshot | null> {
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
 }
 
-class RateLimited extends Error {}
+export function retryAfterAt(header: string | null, now: number) {
+  const value = header?.trim() ?? "";
+  const until = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isFinite(until) && until > now ? until : now + 3600_000;
+}
+
+export function warehouseFresh(syncedAt: string | undefined, now = Date.now()) {
+  const day = Math.floor((now + 7 * 3600_000) / 86400_000) * 86400_000;
+  const slots = [-7, 8, 13, 17].map(hour => day + (hour - 7) * 3600_000);
+  const due = slots.filter(slot => slot + 15 * 60_000 <= now).at(-1)!;
+  return Date.parse(syncedAt ?? "") >= due;
+}
+
+class RateLimited extends Error { constructor(readonly retryAt: number) { super("FinKami rate limited"); } }
 
 async function pullDay(store: FinKamiStore, date: string, key: string) {
   const params = new URLSearchParams({ from: date, to: date, date_basis: 'order_date', per_page: '50' });
@@ -48,7 +61,7 @@ async function pullDay(store: FinKamiStore, date: string, key: string) {
     params.set('page', String(page));
     await new Promise(resolve => setTimeout(resolve, 3200));
     const res = await fetch(`https://api.finkami.com/stores/${store.id}/orders?${params}`, { headers: { Authorization: `Bearer ${key}` }, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12_000) });
-    if (res.status === 429) throw new RateLimited();
+    if (res.status === 429) throw new RateLimited(retryAfterAt(res.headers.get("retry-after"), Date.now()));
     if (!res.ok) throw new Error('FinKami request failed');
     const { data } = await res.json();
     const p = data?.pagination;
@@ -70,6 +83,7 @@ async function pullDay(store: FinKamiStore, date: string, key: string) {
 
 export async function syncWarehouse(now = new Date()) {
   const previous = await readWarehouseSync();
+  if (previous?.retryAt && previous.retryAt > now.getTime()) return previous;
   const attemptedAt = now.toISOString();
   const dates = warehouseDates(now);
   let stores: FinKamiStore[] = [];
@@ -87,12 +101,12 @@ export async function syncWarehouse(now = new Date()) {
   if (!discoveryFailed) for (const store of stores) {
     const old = previous?.stores.find(s => s.id === store.id && marketplaceKey(s.marketplace) === marketplaceKey(store.marketplace));
     try {
-      if (limited) throw new RateLimited();
+      if (limited) throw new RateLimited(result.retryAt!);
       const orders = [];
       for (const date of dates) orders.push(...await pullDay(store, date, key!));
-      result.stores.push({ ...store, failed: false, batch: { from: dates[0], to: dates[2], syncedAt: new Date().toISOString(), orders: deduplicateWarehouseOrders(orders) } });
+      result.stores.push({ ...store, failed: false, batch: { from: dates[0], to: dates[1], syncedAt: new Date().toISOString(), orders: deduplicateWarehouseOrders(orders) } });
     } catch (error) {
-      if (error instanceof RateLimited) limited = true;
+      if (error instanceof RateLimited) { limited = true; result.retryAt = error.retryAt; }
       result.stores.push({ ...store, failed: true, batch: old?.batch });
     }
   }
