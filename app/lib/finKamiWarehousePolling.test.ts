@@ -3,8 +3,8 @@ import { warehouseDates } from '../../lib/finKamiWarehouseSync';
 import { matchFinKamiWarehouse } from './finKamiWarehouseMatch';
 import { advancePilot } from './finKamiPilotStage';
 
-it('includes the previous two dates across midnight WIB', () => {
-  expect(warehouseDates(new Date('2026-12-31T17:00:00Z'))).toEqual(['2026-12-30', '2026-12-31', '2027-01-01']);
+it('includes the previous date across midnight WIB', () => {
+  expect(warehouseDates(new Date('2026-12-31T17:00:00Z'))).toEqual(['2026-12-31', '2027-01-01']);
 });
 
 it('allows a ready order without a shipment to start simulation by order number only', () => {

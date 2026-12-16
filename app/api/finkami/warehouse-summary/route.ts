@@ -4,7 +4,7 @@ import { marketplaceKey, resolveStoreMapping } from '@/app/lib/finKamiStores';
 import { summarizeFinKamiStores } from '@/app/lib/finKamiStoreSummary';
 import { getMarketplaceToko } from '@/app/services/marketplaceTokoService';
 import { getStoreMapping } from '@/lib/finKamiStores';
-import { readWarehouseSync } from '@/lib/finKamiWarehouseSync';
+import { readWarehouseSync, warehouseFresh } from '@/lib/finKamiWarehouseSync';
 
 import { estimateWarehouse } from '@/app/lib/finKamiWarehouseEstimate';
 
@@ -20,10 +20,10 @@ export async function GET(req: NextRequest) {
     const sources = await Promise.all(snapshot.stores.map(async source => {
       const mapping = await getStoreMapping(source.id);
       const target = mapping && marketplaceKey(source.marketplace) === mapping.marketplace && resolveStoreMapping(mapping, master);
-      return target ? { storeId: target.id, name: target.nama, marketplace: target.marketplace, failed: source.failed || Date.now() - Date.parse(source.batch?.syncedAt ?? '') > 900_000, orders: source.batch?.orders } : null;
+      return target ? { storeId: target.id, name: target.nama, marketplace: target.marketplace, failed: source.failed || !warehouseFresh(source.batch?.syncedAt), orders: source.batch?.orders } : null;
     }));
     const mapped = sources.flatMap(s => s ? [s] : []);
     const estimate = req.nextUrl.searchParams.get('detail') === '1' ? estimateWarehouse(mapped) : undefined;
-    return json({ estimate, stores: summarizeFinKamiStores(sources.flatMap(s => s ? [s] : [])), attemptedAt: snapshot.attemptedAt, incomplete: snapshot.discoveryFailed || sources.some(s => !s) });
+    return json({ estimate, stores: summarizeFinKamiStores(sources.flatMap(s => s ? [s] : [])), attemptedAt: snapshot.attemptedAt, lastSuccess: snapshot.stores.flatMap(s => s.batch ? [s.batch.syncedAt] : []).sort().at(-1), incomplete: snapshot.discoveryFailed || sources.some(s => !s) });
   } catch { return json({ error: 'Ringkasan FinKami tidak dapat dimuat.' }, 503); }
 }
