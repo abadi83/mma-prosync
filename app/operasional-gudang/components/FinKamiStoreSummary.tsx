@@ -36,14 +36,23 @@ export function FinKamiStoreSummary() {
       {summary.lastSuccess && <p>Sinkronisasi berhasil terbaru: {new Date(summary.lastSuccess).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>}
       {summary.incomplete && <p role="status">Cakupan belum lengkap: penarikan daftar toko gagal atau ada sumber yang belum dipetakan ke Master Toko akun ini.</p>}
       {!summary.stores.length && <p>Belum ada toko terpetakan dalam hasil polling.</p>}
-      {!!summary.stores.length && <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-        <thead><tr>{['Marketplace', 'Toko', 'Total pesanan', 'Perlu Dikirim', 'Status data'].map(label => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
-        <tbody>{summary.stores.map(store => <tr key={store.storeId} className="border-t">
-          <td className="p-2">{store.marketplace}</td><td className="p-2">{store.name}</td>
-          <td className="p-2">{store.incomplete ? '—' : store.total}</td><td className="p-2 font-semibold">{store.incomplete ? '—' : store.ready}</td>
-          <td className="p-2">{store.incomplete ? 'Data belum lengkap atau tidak segar' : store.conflicts ? `${store.conflicts} pesanan beda status siap kirim` : 'Lengkap'}</td>
-        </tr>)}</tbody>
-      </table></div>}
+      {!!summary.stores.length && <ul aria-label="Ringkasan toko FinKami" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {summary.stores.map(store => {
+          const brand = store.marketplace.toLowerCase().replace(/[^a-z]/g, '');
+          const accent = brand === 'shopee' ? 'bg-orange-100 text-orange-900' : brand === 'tiktok' || brand === 'tiktokshop' ? 'bg-slate-800 text-white' : brand === 'lazada' ? 'bg-blue-100 text-blue-900' : brand === 'tokopedia' ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-800';
+          return <li key={store.storeId} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+            <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${accent}`}>{store.marketplace}</span>
+            <h4 className="mt-2 break-words font-semibold text-slate-800">{store.name}</h4>
+            <dl className="my-3 grid grid-cols-2 gap-2">
+              <div className="rounded-lg bg-slate-50 p-2"><dt className="text-xs text-slate-600">Total pesanan</dt><dd className="text-xl font-bold tabular-nums text-slate-800">{store.incomplete ? '—' : store.total}</dd></div>
+              <div className="rounded-lg bg-amber-50 p-2"><dt className="text-xs text-amber-900">Perlu Dikirim</dt><dd className="text-xl font-bold tabular-nums text-amber-900">{store.incomplete ? '—' : store.ready}</dd></div>
+            </dl>
+            <p className={`text-xs font-medium ${store.incomplete || store.conflicts ? 'text-amber-900' : 'text-emerald-800'}`}>
+              {store.incomplete ? 'Data belum lengkap atau tidak segar' : store.conflicts ? `${store.conflicts} pesanan beda status siap kirim` : 'Data lengkap'}
+            </p>
+          </li>;
+        })}
+      </ul>}
     </>}
     {summary && <FinKamiEstimate warehouse />}
   </section>;
