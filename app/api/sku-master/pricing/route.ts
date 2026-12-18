@@ -22,7 +22,7 @@ async function handle(req: NextRequest) {
     const input = await req.json().catch(() => null);
     if (!validPricing(input)) return json({ error: 'Setelan harga tidak valid.' }, 400);
     const { fee, fixed, target, discount } = input;
-    const { rows } = await query(`UPDATE sku_master SET pricing_settings = $3::jsonb || jsonb_build_object('cost', harga_beli_baru, 'savedAt', NOW(), 'by', $4::text) WHERE id=$1 AND toko_id=$2 RETURNING pricing_settings`, [id, user.tokoId, JSON.stringify({ fee, fixed, target, discount }), user.name || user.sub]);
+    const { rows } = await query(`UPDATE sku_master SET pricing_settings = $3::jsonb || jsonb_build_object('cost', harga_beli_baru, 'price', harga_jual, 'discounted', harga_diskon, 'discountPercent', diskon_persen, 'savedAt', NOW(), 'by', $4::text) WHERE id=$1 AND toko_id=$2 RETURNING pricing_settings`, [id, user.tokoId, JSON.stringify({ fee, fixed, target, discount }), user.name || user.sub]);
     return rows.length ? json({ settings: rows[0].pricing_settings }) : json({ error: 'SKU tidak ditemukan.' }, 404);
   } catch { return json({ error: 'Setelan harga tidak dapat diproses.' }, 503); }
 }
