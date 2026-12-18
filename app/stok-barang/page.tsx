@@ -1,5 +1,6 @@
 'use client';
 import { mergeUnion } from '@/app/lib/syncMerge';
+import { PoReceiptPhotos } from './components/PoReceiptPhotos';
 import { todayLocal } from '@/app/lib/dateLocal';
 
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
@@ -1366,7 +1367,7 @@ function PoChecklist() {
                 {g.items.map((item, idx) => {
                   const globalIdx = items.indexOf(item);
                   return (
-                    <label
+                    <div
                       key={`${item.noPO}-${item.sku}-${idx}`}
                       className={`flex items-center gap-2 px-3 py-2 rounded-lg transition ${
                         item.synced ? 'cursor-default bg-emerald-50' : item.checked ? 'cursor-pointer bg-emerald-50' : 'cursor-pointer bg-white border border-slate-100 hover:bg-slate-50'
@@ -1392,6 +1393,7 @@ function PoChecklist() {
                       ) : item.checked ? (
                         <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-600 animate-pulse" title="Mencatat ke Barang Masuk... jika gagal, uncheck lalu cek ulang">⏳ Mencatat...</span>
                       ) : null}
+                      <PoReceiptPhotos po={item.noPO} sku={item.sku} />
                       {/* Koreksi button — anti double */}
                       {(() => {
                         const koreksiKey = `${item.noPO}|${item.sku}`;
@@ -1420,7 +1422,7 @@ function PoChecklist() {
                           </button>
                         );
                       })()}
-                    </label>
+                    </div>
                   );
                 })}
               </div>
