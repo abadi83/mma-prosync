@@ -7,6 +7,7 @@ export function itemKey(key: string, item: any): string {
   if (key === 'mma_agregasi_rows') return `${item.noPesanan || ''}||${item.noResi || ''}||${item.sku || ''}`;
   if (key === 'mma_marketplace_orders') return `${item.noPesanan || item.id || ''}||${item.id || ''}`;
   if (key === 'mma_sku_data') return `${item.sku || item.id || ''}`;
+  if (key === 'mma_po_inventory_check' && (item.noPO || item.poNo) && item.sku) return JSON.stringify([String(item.noPO || item.poNo).trim(), String(item.sku).trim().toLowerCase()]);
   if (item.id !== undefined) return String(item.id);
   return JSON.stringify(item);
 }
@@ -68,6 +69,11 @@ export function mergeUnion<T>(key: string, a: T[], b: T[], excluded?: Set<string
     const tsExisting = (existing as any)?.updatedAt;
     const itemHas = typeof tsItem === 'number' && isFinite(tsItem);
     const existingHas = typeof tsExisting === 'number' && isFinite(tsExisting);
+    if (key === 'mma_po_inventory_check' && (!!(item as any)?.synced !== !!(existing as any)?.synced)) {
+      // A confirmed receipt cannot be reopened by an older client or a repeated arrival.
+      if ((item as any)?.synced) map.set(k, item);
+      continue;
+    }
     if (key === 'mma_agregasi_rows') {
       // Workflow gudang: status lebih maju / yang punya handover selalu menang,
       // agar scan→handover dari perangkat A tidak ditimpa copy lama dari perangkat B.
