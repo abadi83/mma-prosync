@@ -1,4 +1,5 @@
 'use client';
+import { mergeUnion } from '@/app/lib/syncMerge';
 import { todayLocal } from '@/app/lib/dateLocal';
 
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
@@ -1056,7 +1057,7 @@ function RiwayatMutasi() {
 }
 
 /* ── PO Checklist ── */
-interface PoCheckItem { sku: string; nama: string; qty: number; noPO: string; supplier: string; sampaiAt: string; checked: boolean; petugas?: string; kendaraan?: string; synced?: boolean; }
+interface PoCheckItem { sku: string; nama: string; qty: number; noPO: string; supplier: string; sampaiAt: string; checked: boolean; petugas?: string; kendaraan?: string; synced?: boolean; updatedAt?: number; }
 
 /* ── Koreksi PO Types ── */
 interface KoreksiPO {
@@ -1092,7 +1093,8 @@ function PoChecklist() {
       if (r) {
         const data = JSON.parse(r);
         // Migrasi data lama: pastikan field baru ada
-        return data.map((d: any) => ({
+        return mergeUnion<any>('mma_po_inventory_check', data, []).map((d: any) => ({
+          ...d,
           sku: d.sku || '',
           nama: d.nama || d.namaSku || '',
           qty: d.qty || 0,
@@ -1136,7 +1138,7 @@ function PoChecklist() {
         // API mengembalikan duplicate=true jika No. PO + SKU sudah tercatat sebelumnya.
         if (!result.duplicate) void updateStokRef.current(item.sku, item.qty);
         setItems(prev => prev.map(i => (i.noPO === item.noPO && i.sku === item.sku)
-          ? { ...i, checked: true, synced: true }
+          ? { ...i, checked: true, synced: true, updatedAt: Date.now() }
           : i));
         return true;
       }
@@ -1178,7 +1180,31 @@ function PoChecklist() {
     setItems(remaining);
     try { localStorage.setItem('mma_po_inventory_check', JSON.stringify(remaining)); } catch {}
   };
-  useEffect(() => { try { localStorage.setItem('mma_po_inventory_check', JSON.stringify(items)); } catch {} }, [items]);
+  useEffect(() => {
+    const refresh = () => {
+      try {
+        const stored = JSON.parse(localStorage.getItem('mma_po_inventory_check') || '[]');
+        if (Array.isArray(stored)) setItems(prev => {
+          const merged = mergeUnion<PoCheckItem>('mma_po_inventory_check', prev, stored).map(i => ({ ...i, checked: !!i.synced }));
+          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        });
+      } catch { /* Retain the last checklist on malformed storage. */ }
+    };
+    window.addEventListener('shared-data-updated', refresh);
+    window.addEventListener('storage', refresh);
+    return () => { window.removeEventListener('shared-data-updated', refresh); window.removeEventListener('storage', refresh); };
+  }, []);
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('mma_po_inventory_check') || '[]');
+      const merged = mergeUnion<PoCheckItem>('mma_po_inventory_check', items, Array.isArray(stored) ? stored : []);
+      const value = JSON.stringify(merged);
+      if (localStorage.getItem('mma_po_inventory_check') !== value) {
+        localStorage.setItem('mma_po_inventory_check', value);
+        window.dispatchEvent(new CustomEvent('shared-data-updated', { detail: { key: 'mma_po_inventory_check' } }));
+      }
+    } catch { /* Do not erase existing data on a storage error. */ }
+  }, [items]);
 
   /* ── Koreksi State ── */
   const [koreksiItem, setKoreksiItem] = useState<PoCheckItem | null>(null);
