@@ -7,7 +7,9 @@ import { SUPPLIER_STORAGE } from '@/app/hooks/useSuppliers';
 import { ModalForm, ModalConfirm } from './modals';
 
 export function SupplierTab() {
-  const { items: list, create, update, remove } = useApiList<SupplierItem>({ endpoint: '/api/supplier' });
+  const { items: list, loading, create, update, remove } = useApiList<SupplierItem>({ endpoint: '/api/supplier' });
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
   const [show, setShow] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [delId, setDelId] = useState<string | null>(null);
@@ -37,6 +39,28 @@ export function SupplierTab() {
   const openAdd = () => { reset(); setShow(true); };
   const openEdit = (s: SupplierItem) => { setF({ nama: s.nama, kontak: s.kontak, alamat: s.alamat }); setEditId(s.id); setShow(true); };
 
+  const downloadAll = async () => {
+    if (!list.length || loading || downloading) return;
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const XLSX = await import('xlsx');
+      const sheet = XLSX.utils.aoa_to_sheet([
+        ['Nama', 'Kontak', 'Alamat'],
+        ...list.map(s => [s.nama, s.kontak || '', s.alamat || '']),
+      ]);
+      sheet['!autofilter'] = { ref: sheet['!ref']! };
+      sheet['!cols'] = [{ wch: 32 }, { wch: 24 }, { wch: 50 }];
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, sheet, 'Supplier');
+      XLSX.writeFile(workbook, `Supplier-${new Date().toISOString().slice(0, 10)}.xlsx`, { compression: true });
+    } catch {
+      setDownloadError('Gagal mengunduh data supplier. Silakan coba lagi.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const save = async () => {
     if (!f.nama.trim()) { setErr('Nama wajib.'); return; }
     if (editId) await update(editId, { ...f, kontak: f.kontak || '-', alamat: f.alamat || '' });
@@ -49,8 +73,9 @@ export function SupplierTab() {
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-brand-500 to-brand-300" />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h2 className="text-lg font-bold text-slate-800 sm:text-xl">🏭 Daftar Supplier</h2><p className="text-sm text-slate-500">{list.length} supplier</p></div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <input type="text" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="🔍 Cari supplier..." className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none sm:max-w-[180px]" />
+          <button onClick={downloadAll} disabled={loading || downloading || !list.length} title="Download seluruh supplier ke Excel" className="rounded-xl bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{downloading ? 'Mengunduh…' : '📥 Download Semua (Excel)'}</button>
           <button onClick={openAdd} className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700">+ Tambah</button>
         </div>
       </div>
@@ -60,6 +85,7 @@ export function SupplierTab() {
         <input value={f.alamat} onChange={e => setF({ ...f, alamat: e.target.value })} placeholder="Alamat" className="w-full rounded-xl border px-3 py-2 text-sm" />
       </ModalForm>}
       {delId && <ModalConfirm title="🗑️ Hapus Supplier" msg="Yakin hapus supplier ini?" onCancel={() => setDelId(null)} onConfirm={async () => { await remove(delId); setDelId(null); }} />}
+      {downloadError && <p role="alert" className="mt-3 text-sm text-red-600">{downloadError}</p>}
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
         <table className="w-full text-left text-sm">
           <thead><tr className="bg-brand-50 text-xs uppercase text-brand-500">{['Nama','Kontak','Alamat','Aksi'].map(c => <th key={c} className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead>
