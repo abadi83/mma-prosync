@@ -8,7 +8,9 @@ import { ModalForm, ModalConfirm } from './modals';
 interface RiwayatRow { id: string; produk: string; jumlah: number; hargaSatuan: number; total: number; pelanggan: string; tanggal: string; }
 
 export function PelangganTab() {
-  const { items: list, create, update, remove } = useApiList<PelangganItem>({ endpoint: '/api/pelanggan' });
+  const { items: list, loading, create, update, remove } = useApiList<PelangganItem>({ endpoint: '/api/pelanggan' });
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
   const [show, setShow] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [delId, setDelId] = useState<string | null>(null);
@@ -31,6 +33,28 @@ export function PelangganTab() {
     });
     setEditId(p.id);
     setShow(true);
+  };
+
+  const downloadAll = async () => {
+    if (!list.length || loading || downloading) return;
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const XLSX = await import('xlsx');
+      const sheet = XLSX.utils.aoa_to_sheet([
+        ['Nama', 'Telepon', 'Kontak Lain', 'Alamat', 'Marketplace', 'Total Transaksi'],
+        ...list.map(p => [p.nama, p.telepon || '', p.kontak || '', p.alamat || '', p.marketplace || '', p.totalTransaksi ?? 0]),
+      ]);
+      sheet['!autofilter'] = { ref: sheet['!ref']! };
+      sheet['!cols'] = [{ wch: 32 }, { wch: 22 }, { wch: 24 }, { wch: 50 }, { wch: 22 }, { wch: 20 }];
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, sheet, 'Pelanggan');
+      XLSX.writeFile(workbook, `Pelanggan-${new Date().toISOString().slice(0, 10)}.xlsx`, { compression: true });
+    } catch {
+      setDownloadError('Gagal mengunduh data pelanggan. Silakan coba lagi.');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const save = async () => {
@@ -63,9 +87,12 @@ export function PelangganTab() {
   return (
     <div>
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-brand-500 to-brand-300" />
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h2 className="text-lg font-bold text-slate-800 sm:text-xl">👥 Pelanggan</h2><p className="text-sm text-slate-500">{list.length} pelanggan</p></div>
-        <button onClick={openAdd} className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700">+ Tambah</button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={downloadAll} disabled={loading || downloading || !list.length} title="Download seluruh pelanggan ke Excel" className="rounded-xl bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{downloading ? 'Mengunduh…' : '📥 Download Semua (Excel)'}</button>
+          <button onClick={openAdd} className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700">+ Tambah</button>
+        </div>
       </div>
       {show && <ModalForm title={editId ? '✏️ Ubah Pelanggan' : '➕ Tambah Pelanggan'} error={err} onCancel={() => setShow(false)} onSave={save}>
         <input value={f.nama} onChange={e => setF({ ...f, nama: e.target.value })} placeholder="Nama *" className="w-full rounded-xl border px-3 py-2 text-sm mb-2" />
@@ -123,6 +150,7 @@ export function PelangganTab() {
         </div>
       )}
 
+      {downloadError && <p role="alert" className="mt-3 text-sm text-red-600">{downloadError}</p>}
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
         <table className="w-full text-left text-sm">
           <thead><tr className="bg-brand-50 text-xs uppercase text-brand-500">{['Nama','Telepon','Alamat','Total Transaksi','Aksi'].map(c => <th key={c} className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead>
