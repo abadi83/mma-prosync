@@ -934,6 +934,22 @@ function useLocalStorage<T>(key: string, fallback: T): [T, React.Dispatch<React.
 function HppSkuTab() {
   const { skus, setSkus } = useSkus();
   const [purchases] = useLocalStorage<HppPurchase[]>(HPP_STORAGE, []);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+  const downloadHpp = async () => {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const [{ writeFile }, { buildHppPurchaseWorkbook }] = await Promise.all([
+        import('xlsx'), import('@/app/lib/hppPurchaseExport'),
+      ]);
+      writeFile(buildHppPurchaseWorkbook(purchases), `Pembelian-HPP-Semua-Tanggal-${todayLocal()}.xlsx`, { compression: true });
+    } catch {
+      setDownloadError('Gagal mengunduh pembelian HPP. Silakan coba lagi.');
+    } finally {
+      setDownloading(false);
+    }
+  };
   const suppliers = useSuppliers();
   const { addJurnal } = useAkuntansi();  // <-- Auto-jurnal
 
@@ -1159,8 +1175,16 @@ function HppSkuTab() {
   return (
     <div>
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300" />
-      <h2 className="text-lg font-bold text-slate-800 sm:text-xl">Pembelian HPP SKU</h2>
-      <p className="mt-1 text-sm text-slate-500">Catat pembelian barang dagang (SKU) dengan No PO, metode bayar & tracking utang.</p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800 sm:text-xl">Pembelian HPP SKU</h2>
+          <p className="mt-1 text-sm text-slate-500">Catat pembelian barang dagang (SKU) dengan No PO, metode bayar & tracking utang.</p>
+        </div>
+        <button type="button" onClick={downloadHpp} disabled={downloading || !purchases.length} className="rounded-xl bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-200 disabled:opacity-50">
+          {downloading ? 'Menyiapkan Excel…' : 'Unduh Excel (Semua Tanggal)'}
+        </button>
+      </div>
+      {downloadError && <p role="alert" className="mt-2 text-sm text-red-600">{downloadError}</p>}
 
       {/* Form */}
       <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
