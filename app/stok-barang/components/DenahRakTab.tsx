@@ -9,6 +9,24 @@ export function DenahRakTab() {
   const { skus } = useSkus();
   const [racks, setRacks] = useState<RakGudangItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+
+  const downloadDenah = async () => {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const [{ writeFile }, { buildRakGudangWorkbook }] = await Promise.all([
+        import('xlsx'),
+        import('@/app/lib/rakGudangExport'),
+      ]);
+      writeFile(buildRakGudangWorkbook(racks), `Denah-Rak-${new Date().toISOString().slice(0, 10)}.xlsx`, { compression: true });
+    } catch {
+      setDownloadError('Gagal mengunduh denah rak. Silakan coba lagi.');
+    } finally {
+      setDownloading(false);
+    }
+  };
   const [search, setSearch] = useState('');
   const [sukses, setSukses] = useState('');
   const [showFormRak, setShowFormRak] = useState(false);
@@ -58,11 +76,16 @@ export function DenahRakTab() {
           <h2 className="text-lg font-bold text-slate-800 sm:text-xl">🗄️ Denah Rak Gudang</h2>
           <p className="text-sm text-slate-500">{racks.length} rak besi • {MAX_AMBALAN} susun per rak • {totalSku} SKU terpasang{totalKosong > 0 && <span className="font-bold text-red-600"> • {totalKosong} kosong</span>}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={downloadDenah} disabled={loading || downloading || racks.length === 0} title="Unduh semua rak, tanpa filter pencarian" className="rounded-xl bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-200 disabled:opacity-50">
+            {downloading ? 'Menyiapkan Excel…' : 'Unduh Excel'}
+          </button>
           {sukses && <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">{sukses}</span>}
           <button onClick={() => { setEditRak(null); setShowFormRak(true); }} className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700">＋ Tambah Rak</button>
         </div>
       </div>
+
+      {downloadError && <p role="alert" className="mt-2 text-sm text-red-600">{downloadError}</p>}
 
       {/* Legenda + pencarian */}
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-100 bg-white p-2">
