@@ -2063,6 +2063,41 @@ function BiayaOpTab() {
 /* ================================================================ */
 /* TAB 4: Arsip Invoice — semua PO dengan filter & ekspor           */
 /* ================================================================ */
+function ArchiveZipButton({ purchases }: { purchases: HppPurchase[] }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function download() {
+    setBusy(true);
+    setError('');
+    try {
+      const { buildInvoiceArchiveZip } = await import('@/app/lib/invoiceArchiveZip');
+      const url = URL.createObjectURL(new Blob([buildInvoiceArchiveZip(purchases)], { type: 'application/zip' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Arsip-Invoice-${todayLocal()}.zip`;
+      document.body.appendChild(link);
+      try { link.click(); } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      }
+    } catch (err) {
+      setError(err instanceof Error && err.message.includes(' pada PO ') ? err.message : 'Gagal membuat ZIP arsip. Silakan coba lagi.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <button type="button" onClick={download} disabled={busy || !purchases.length} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+        {busy ? 'Menyiapkan ZIP…' : 'Unduh Semua Arsip (ZIP)'}
+      </button>
+      {error && <p role="alert" className="mt-1 text-xs text-red-600">{error}</p>}
+    </div>
+  );
+}
+
 function ArsipTab() {
   const [purchases, setPurchases] = useLocalStorage<HppPurchase[]>(HPP_STORAGE, []);
   const [buktiList, setBuktiList] = useLocalStorage<BuktiBayar[]>('mma_bukti_bayar', []);
@@ -2405,7 +2440,10 @@ function ArsipTab() {
   return (
     <div>
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300" />
-      <h2 className="text-lg font-bold text-slate-800 sm:text-xl">Arsip Invoice</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-bold text-slate-800 sm:text-xl">Arsip Invoice</h2>
+        <ArchiveZipButton purchases={purchases} />
+      </div>
       <p className="mt-1 text-sm text-slate-500">Semua Purchase Order (PO). Invoice lunas otomatis tersimpan di sini. Klik <strong>📤 Kirim</strong> untuk ekspor ke WhatsApp/CSV/Gambar.</p>
 
       {/* KPI */}
