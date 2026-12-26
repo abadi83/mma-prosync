@@ -2070,9 +2070,13 @@ function ArchiveZipButton({ purchases }: { purchases: HppPurchase[] }) {
   async function download() {
     setBusy(true);
     setError('');
+    let stage = 'LOAD';
     try {
       const { buildInvoiceArchiveZip } = await import('@/app/lib/invoiceArchiveZip');
-      const url = URL.createObjectURL(new Blob([buildInvoiceArchiveZip(purchases)], { type: 'application/zip' }));
+      stage = 'BUILD';
+      const zip = buildInvoiceArchiveZip(purchases);
+      stage = 'DOWNLOAD';
+      const url = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
       const link = document.createElement('a');
       link.href = url;
       link.download = `Arsip-Invoice-${todayLocal()}.zip`;
@@ -2082,7 +2086,12 @@ function ArchiveZipButton({ purchases }: { purchases: HppPurchase[] }) {
         setTimeout(() => URL.revokeObjectURL(url), 30_000);
       }
     } catch (err) {
-      setError(err instanceof Error && err.message.includes(' pada PO ') ? err.message : 'Gagal membuat ZIP arsip. Silakan coba lagi.');
+      const name = err instanceof Error ? err.name : '';
+      const kind = ['ChunkLoadError', 'TypeError', 'RangeError', 'SecurityError', 'NotAllowedError'].includes(name) ? name : 'Error';
+      const code = `ZIP-${stage}-${kind}`;
+      console.error(`[Arsip Invoice] ${code}`);
+      const detail = err instanceof Error && err.message.includes(' pada PO ') ? err.message : 'Gagal mengunduh ZIP arsip.';
+      setError(`${detail} Kode: ${code}.`);
     } finally {
       setBusy(false);
     }
