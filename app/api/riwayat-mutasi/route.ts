@@ -18,6 +18,7 @@ export async function GET(request: Request) {
     const data = await getRiwayatMutasi(tokoId, {
       tipe: tipe === 'masuk' || tipe === 'keluar' ? tipe : undefined,
       produk,
+      produkExact: searchParams.get('produk_exact') || undefined,
     });
     return NextResponse.json(data);
   } catch (error) {

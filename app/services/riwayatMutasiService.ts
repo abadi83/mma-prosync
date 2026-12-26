@@ -13,7 +13,7 @@ const DEFAULT_TOKO = 'a0a0a0a0-0000-0000-0000-000000000001';
 
 export async function getRiwayatMutasi(
   tokoId?: string,
-  filter?: { tipe?: 'masuk' | 'keluar'; produk?: string },
+  filter?: { tipe?: 'masuk' | 'keluar'; produk?: string; produkExact?: string },
 ): Promise<RiwayatMutasiItem[]> {
   let sql = `SELECT ms.id, p.nama AS produk, ms.tipe, ms.jumlah, COALESCE(ms.keterangan, '') AS keterangan,
                     to_char(ms.tanggal, 'YYYY-MM-DD') AS tanggal
@@ -27,7 +27,10 @@ export async function getRiwayatMutasi(
     sql += ` AND ms.tipe = $${idx++}`;
     params.push(filter.tipe);
   }
-  if (filter?.produk) {
+  if (filter?.produkExact) {
+    sql += ` AND lower(p.nama) = lower(${idx++})`;
+    params.push(filter.produkExact);
+  } else if (filter?.produk) {
     sql += ` AND p.nama ILIKE $${idx++}`;
     params.push(`%${filter.produk}%`);
   }
