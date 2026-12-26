@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { InventoryScanner, findScannedCode } from './InventoryScanner';
 import { useSkus } from '@/app/context/SkuContext';
 import { SkuPicker } from '@/app/stok-barang/components/SkuPicker';
 import { AMBALAN_LIST, MAX_AMBALAN, statusStok, STATUS_STOK_BADGE, STATUS_STOK_LABEL, RakGudangItem, RakSkuItem } from '@/app/lib/rakGudang';
@@ -27,6 +28,7 @@ export function DenahRakTab() {
       setDownloading(false);
     }
   };
+  const [scan, setScan] = useState<{ rackId?: string; sku?: string } | null>(null);
   const [search, setSearch] = useState('');
   const [sukses, setSukses] = useState('');
   const [showFormRak, setShowFormRak] = useState(false);
@@ -58,12 +60,14 @@ export function DenahRakTab() {
 
   const q = search.trim().toLowerCase();
   const rakFiltered = useMemo(() => {
+    if (scan?.rackId) return racks.filter(r => r.id === scan.rackId);
+    if (scan?.sku) return racks.filter(r => r.skus.some(s => s.sku === scan.sku)).map(r => ({ ...r, skus: r.skus.filter(s => s.sku === scan.sku) }));
     if (!q) return racks;
     return racks.map(r => ({
       ...r,
       skus: r.skus.filter(s => s.sku.toLowerCase().includes(q) || (s.namaSku || '').toLowerCase().includes(q)),
     }));
-  }, [racks, q]);
+  }, [racks, q, scan]);
 
   const totalSku = racks.reduce((s, r) => s + r.skus.length, 0);
   const totalKosong = racks.reduce((s, r) => s + r.skus.filter(x => statusStok(skuMap.get(x.sku)?.stok, skuMap.get(x.sku)?.minStok) === 'kosong').length, 0);
@@ -93,7 +97,15 @@ export function DenahRakTab() {
         {(['kosong', 'menipis', 'aman'] as const).map(k => (
           <span key={k} className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${STATUS_STOK_BADGE[k]}`}>{STATUS_STOK_LABEL[k]}</span>
         ))}
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Cari SKU di denah…" className="ml-auto min-w-40 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-sm sm:max-w-56" />
+        <InventoryScanner onScan={code => {
+          const rack = findScannedCode(racks, code, r => r.nomor);
+          const sku = findScannedCode([...new Set(racks.flatMap(r => r.skus.map(s => s.sku)))], code, s => s);
+          if (rack && sku) return 'Kode cocok dengan nomor rak dan SKU. Gunakan pencarian manual.';
+          if (!rack && !sku) return 'Kode rak atau SKU tidak ditemukan di denah.';
+          setScan(rack ? { rackId: rack.id } : { sku });
+          setSearch(rack?.nomor ?? sku ?? '');
+        }} />
+        <input value={search} onChange={e => { setScan(null); setSearch(e.target.value); }} placeholder="🔍 Cari SKU di denah…" className="ml-auto min-w-40 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-sm sm:max-w-56" />
       </div>
 
       {/* Grid denah rak */}

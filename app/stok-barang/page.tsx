@@ -4,7 +4,7 @@ import { PoReceiptPhotos } from './components/PoReceiptPhotos';
 import { todayLocal } from '@/app/lib/dateLocal';
 
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { Html5Qrcode } from 'html5-qrcode';
+import { InventoryScanner, findScannedCode } from './components/InventoryScanner';
 import { BarangMasukForm, type BarangMasukEntry } from '@/app/stok-barang/components/BarangMasukForm';
 import { BarangKeluarForm, type BarangKeluarEntry } from '@/app/stok-barang/components/BarangKeluarForm';
 import { DenahRakTab } from '@/app/stok-barang/components/DenahRakTab';
@@ -162,10 +162,8 @@ function StokOpname() {
   useEffect(() => {
     try { localStorage.setItem('mma_opname_saved', JSON.stringify(saved)); } catch {}
   }, [saved]);
-  const [scanning,setScanning]=useState(false);
   const [scanResult,setScanResult]=useState<string|null>(null);
   const [scanError,setScanError]=useState('');
-  const scannerRef=useRef<Html5Qrcode|null>(null);
   const inputRefs=useRef<Map<string,HTMLInputElement>>(new Map());
 
   /* ── Panel koreksi: tampil setelah scan / pilih manual ── */
@@ -266,7 +264,7 @@ function StokOpname() {
 
   /* ── Temukan SKU & buka panel koreksi ── */
   const onSkuScanned=(sku:string)=>{
-    const found=items.find(p=>p.id===sku||p.nama.toLowerCase().includes(sku.toLowerCase()));
+    const found=findScannedCode(items, sku, p => p.id);
     if(found){
       if (found.isVarian) {
         setScanError(`"${found.id}" adalah varian — stok mengikuti SKU induk ${found.parentSku}. Opname dilakukan pada SKU induk.`);
@@ -334,46 +332,6 @@ function StokOpname() {
     setKoreksi(null);setQtyKoreksi('');setScanResult(null);
   };
 
-  /* ══════ Kamera Barcode ══════ */
-  const startScan=async()=>{
-    setScanError('');setScanResult(null);
-    // Bersihkan sisa scanner aktif (anti error "camera already started")
-    if(scannerRef.current){try{await scannerRef.current.stop();}catch{}scannerRef.current=null;}
-    setScanning(true);
-    try{
-      const scanner=new Html5Qrcode('barcode-reader');
-      scannerRef.current=scanner;
-      await scanner.start(
-        {facingMode:'environment'},
-        {fps:10, qrbox:(vw:number,vh:number)=>({width:Math.min(280,Math.round(vw*0.85)),height:Math.min(160,Math.round(vh*0.4))})},
-        (decodedText)=>{
-          const sku=decodedText.trim();
-          setScanResult(sku);
-          onSkuScanned(sku);
-          setTimeout(()=>stopScan(),1200);
-        },
-        ()=>{}
-      );
-    }catch(err:unknown){
-      const raw=err instanceof Error?err.message:String(err||'');
-      let msg=raw;
-      if(raw.includes('NotAllowed')||raw.includes('Permission')||raw.includes('denied')) msg='🚫 Izin kamera ditolak browser. Buka pengaturan browser/situs ini → izinkan Kamera → coba lagi.';
-      else if(raw.includes('NotFound')||raw.toLowerCase().includes('no camera')) msg='📷 Kamera tidak ditemukan di perangkat ini.';
-      else if(raw.includes('NotReadable')||raw.toLowerCase().includes('in use')) msg='📷 Kamera sedang dipakai aplikasi lain. Tutup aplikasi lain lalu coba lagi.';
-      else if(raw.toLowerCase().includes('secure')||raw.toLowerCase().includes('https')) msg='🔒 Kamera butuh HTTPS — buka https://erp-mma.tech (jangan lewat alamat IP/HTTP).';
-      else if(raw.toLowerCase().includes('element')||raw.toLowerCase().includes('cannot find')) msg='Area kamera belum siap — klik "📷 Scan Kamera" sekali lagi.';
-      else if(!raw) msg='Gagal mengakses kamera.';
-      setScanError(msg);
-      setScanning(false);
-    }
-  };
-
-  const stopScan=async()=>{
-    if(scannerRef.current){try{await scannerRef.current.stop();}catch{};scannerRef.current=null;}
-    setScanning(false);
-  };
-  useEffect(()=>{return ()=>{if(scannerRef.current){scannerRef.current.stop().catch(()=>{});}};},[]);
-
   /* ══════ Hardware Scanner (keyboard wedge) ══════ */
   useEffect(()=>{
     const onKeyDown=(e:KeyboardEvent)=>{
@@ -415,9 +373,7 @@ function StokOpname() {
           <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-500">
             <span>🖨️</span><span>Scanner siap</span><span className={`ml-1 h-2 w-2 rounded-full ${hwBuffer?'bg-emerald-400 animate-pulse':'bg-slate-300'}`} />
           </div>
-          <button onClick={scanning?stopScan:startScan} className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white transition ${scanning?'bg-red-500 hover:bg-red-600 animate-pulse':'bg-brand-500 hover:bg-brand-700'}`}>
-            {scanning?'⏹ Stop Kamera':'📷 Scan Kamera'}
-          </button>
+          <InventoryScanner onScan={code => { setScanResult(code); onSkuScanned(code); }} />
         </div>
       </div>
 
@@ -487,10 +443,6 @@ function StokOpname() {
         </div>
       </div>
 
-      {/* Scanner Area (kamera) — container selalu ada di DOM agar Html5Qrcode bisa langsung start */}
-      <div className={`mt-3 overflow-hidden rounded-2xl border-2 border-brand-300 bg-black ${scanning?'':'hidden'}`}>
-        <div id="barcode-reader" className="w-full [&_video]:!w-full [&_video]:!rounded-none" style={{maxHeight:'320px'}} />
-      </div>
 
       {/* Panel Koreksi — muncul setelah scan / pilih manual */}
       {koreksi&&(
@@ -794,6 +746,7 @@ function BarangKeluar() {
 function CekStok() {
   const { skus } = useSkus();
   const [search, setSearch] = useState('');
+  const [scannedSku, setScannedSku] = useState('');
   const [sortBy, setSortBy] = useState<'nama' | 'stok'>('nama');
   const [limit, setLimit] = useState(100); // paginasi — jangan render ribuan baris sekaligus
 
@@ -809,6 +762,7 @@ function CekStok() {
 
   const filtered = cekStokFromSkus
     .filter((item) => {
+      if (scannedSku) return item.id === scannedSku;
       const q = search.toLowerCase().trim();
       return item.nama.toLowerCase().includes(q) ||
         item.id.toLowerCase().includes(q) ||
@@ -845,11 +799,16 @@ function CekStok() {
       </div>
 
       {/* Pencarian */}
-      <div className="mt-4">
+      <div className="mt-4 flex flex-wrap items-start gap-2">
+        <InventoryScanner onScan={code => {
+          const item = findScannedCode(skus, code, s => s.sku);
+          if (!item) return 'Kode tidak cocok dengan satu SKU terdaftar.';
+          setScannedSku(item.sku); setSearch(item.sku); setLimit(100);
+        }} />
         <input
           type="text"
           value={search}
-          onChange={(e) => { setSearch(e.target.value); setLimit(100); }}
+          onChange={(e) => { setScannedSku(''); setSearch(e.target.value); setLimit(100); }}
           placeholder="🔍 Cari nama produk, SKU, atau kategori..."
           className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:max-w-xs"
         />
@@ -939,6 +898,8 @@ function CekStok() {
 }
 
 function RiwayatMutasi() {
+  const { skus } = useSkus();
+  const [scannedProduct, setScannedProduct] = useState('');
   const [filterTipe, setFilterTipe] = useState<'semua' | 'masuk' | 'keluar'>('semua');
   const [searchProduk, setSearchProduk] = useState('');
   const [data, setData] = useState<any[]>([]);
@@ -947,11 +908,12 @@ function RiwayatMutasi() {
     try {
       const params = new URLSearchParams();
       if (filterTipe !== 'semua') params.set('tipe', filterTipe);
-      if (searchProduk) params.set('produk', searchProduk);
+      if (scannedProduct) params.set('produk_exact', scannedProduct);
+      else if (searchProduk) params.set('produk', searchProduk);
       const res = await fetch(`/api/riwayat-mutasi?${params}`);
       if (res.ok) setData(await res.json());
     } catch {}
-  }, [filterTipe, searchProduk]);
+  }, [filterTipe, searchProduk, scannedProduct]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -988,6 +950,12 @@ function RiwayatMutasi() {
 
       {/* Filter */}
       <div className="mt-4 flex flex-wrap items-center gap-2">
+        <InventoryScanner onScan={code => {
+          const item = findScannedCode(skus, code, s => s.sku);
+          if (!item) return 'Kode tidak cocok dengan satu SKU terdaftar.';
+          if (!findScannedCode(skus, item.nama, s => s.nama)) return 'Riwayat disimpan berdasarkan nama produk, dan nama SKU ini tidak unik.';
+          setScannedProduct(item.nama); setSearchProduk(item.nama); setFilterTipe('semua');
+        }} />
         {(['semua', 'masuk', 'keluar'] as const).map((t) => (
           <button
             key={t}
@@ -1004,7 +972,7 @@ function RiwayatMutasi() {
         <input
           type="text"
           value={searchProduk}
-          onChange={(e) => setSearchProduk(e.target.value)}
+          onChange={(e) => { setScannedProduct(''); setSearchProduk(e.target.value); }}
           placeholder="🔍 Filter produk..."
           className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:ml-auto sm:text-sm"
         />
