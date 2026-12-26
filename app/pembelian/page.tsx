@@ -1427,6 +1427,36 @@ function HppSkuTab() {
 /* ================================================================ */
 /* TAB 2: Pembelian OPEX (Packing, ATK, dll)                        */
 /* ================================================================ */
+function ExpenseExcelButton({ filename, build }: {
+  filename: string;
+  build: (module: typeof import('@/app/lib/expenseWorkbook')) => import('xlsx').WorkBook;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+
+  async function download() {
+    setBusy(true);
+    setError(false);
+    try {
+      const [{ writeFile }, module] = await Promise.all([import('xlsx'), import('@/app/lib/expenseWorkbook')]);
+      writeFile(build(module), `${filename}-${todayLocal()}.xlsx`, { compression: true });
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <button type="button" onClick={download} disabled={busy} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+        {busy ? 'Menyiapkan Excel…' : 'Download Excel (Semua Data)'}
+      </button>
+      {error && <p role="alert" className="mt-1 text-xs text-red-600">Gagal download Excel. Silakan coba lagi.</p>}
+    </div>
+  );
+}
+
 function OpexTab() {
   const [purchases, setPurchases] = useLocalStorage<OpexPurchase[]>(OPEX_STORAGE, []);
 
@@ -1573,7 +1603,10 @@ function OpexTab() {
   return (
     <div>
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300" />
-      <h2 className="text-lg font-bold text-slate-800 sm:text-xl">Pembelian OPEX</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-bold text-slate-800 sm:text-xl">Pembelian OPEX</h2>
+        <ExpenseExcelButton filename="Pembelian-OPEX" build={m => m.buildOpexWorkbook(purchases, OPEX_KATEGORI, OPEX_SUB_KATEGORI)} />
+      </div>
       <p className="mt-1 text-sm text-slate-500">Catat pembelian bahan packing, ATK, kebersihan, dan perlengkapan operasional (non-SKU).</p>
 
       {/* Form */}
@@ -1864,7 +1897,10 @@ function BiayaOpTab() {
   return (
     <div>
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300" />
-      <h2 className="text-lg font-bold text-slate-800 sm:text-xl">Biaya Operasional</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-bold text-slate-800 sm:text-xl">Biaya Operasional</h2>
+        <ExpenseExcelButton filename="Biaya-Operasional" build={m => m.buildBiayaWorkbook(biayaList, BIAYA_KATEGORI)} />
+      </div>
       <p className="mt-1 text-sm text-slate-500">Catat pengeluaran harian: listrik, internet, transport, sewa, gaji, marketing, dll.</p>
 
       {/* Quick Form */}
