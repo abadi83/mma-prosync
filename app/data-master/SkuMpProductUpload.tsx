@@ -43,43 +43,56 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
   const [hasil, setHasil] = useState<Hasil | null>(null);
   const [err, setErr] = useState('');
   const [infoFile, setInfoFile] = useState<string[]>([]);
+  const [sedangBaca, setSedangBaca] = useState(false);
 
   /**
    * Baca BANYAK file sekaligus (TikTok membagi data jadi beberapa file per batch).
    * Semua baris digabung; header hanya diambil dari file pertama.
    */
   const bacaBanyakFile = async (files: File[]) => {
-    setErr(''); setHasil(null); setRows(null);
+    setErr(''); setHasil(null); setRows(null); setInfoFile([]);
     setFileName(files.map(f => f.name).join(', ').slice(0, 250));
+    setSedangBaca(true);
     const semua: string[][] = [];
     const info: string[] = [];
     let headerDipakai = false;
 
-    for (const file of files) {
-      try {
-        const buf = await file.arrayBuffer();
-        const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
-        const sheet = wb.Sheets[wb.SheetNames[0]];
-        const raw = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1 });
-        const matrix = raw.map(r => (Array.isArray(r) ? r : []).map(c => String(c ?? '')));
-        if (matrix.length < 2) { info.push(`${file.name}: kosong`); continue; }
+    try {
+      for (const file of files) {
+        try {
+          const buf = await file.arrayBuffer();
+          const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
+          const sheet = wb.Sheets[wb.SheetNames[0]];
+          if (!sheet) { info.push(`${file.name}: sheet kosong`); continue; }
+          const raw = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1 });
+          const matrix = raw.map(r => (Array.isArray(r) ? r : []).map(c => String(c ?? '')));
+          // Hitung baris yang benar-benar berisi data (bukan cuma header).
+          const barisData = matrix.filter(r => r.some(c => String(c).trim() !== '')).length;
+          if (barisData < 2) { info.push(`${file.name}: kosong (${barisData} baris)`); continue; }
 
-        if (!headerDipakai) {
-          semua.push(...matrix);          // file pertama membawa header
-          headerDipakai = true;
-          info.push(`${file.name}: ${matrix.length - 1} baris`);
-        } else {
-          semua.push(...matrix.slice(1)); // file berikutnya hanya baris data
-          info.push(`${file.name}: ${matrix.length - 1} baris`);
+          if (!headerDipakai) {
+            semua.push(...matrix);          // file pertama membawa header
+            headerDipakai = true;
+          } else {
+            semua.push(...matrix.slice(1)); // file berikutnya hanya baris data
+          }
+          info.push(`${file.name}: ${barisData - 1} baris`);
+        } catch (e: any) {
+          info.push(`${file.name}: GAGAL — ${e?.message || 'tidak bisa dibaca'}`);
         }
-      } catch {
-        info.push(`${file.name}: GAGAL dibaca`);
       }
-    }
 
-    setInfoFile(info);
-    if (semua.length < 2) { setErr('Semua file kosong atau tidak bisa dibaca.'); return; }
-    setRows(semua);
+      setInfoFile(info);
+      if (semua.length < 2) {
+        setErr(`Tidak ada baris data terbaca dari ${files.length} file. Periksa apakah file berisi produk (bukan hanya header).`);
+        return;
+      }
+      setRows(semua);
+    } catch (e: any) {
+      setErr(`Gagal membaca file: ${e?.message || 'error tidak dikenal'}`);
+    } finally {
+      setSedangBaca(false);
+    }
   };
 
   const bacaFile = (file: File) => {
@@ -151,10 +164,20 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
         <label className="flex flex-col gap-1">
           <span className="text-xs font-semibold text-slate-600">File Produk * <span className="font-normal text-[10px] text-slate-400">(bisa pilih banyak file sekaligus)</span></span>
           <input type="file" accept=".xlsx,.xls,.csv" multiple
-            onChange={e => { const fs = Array.from(e.target.files || []); if (fs.length) void bacaBanyakFile(fs); }}
+            onChange={e => {
+              const fs = Array.from(e.target.files || []);
+              // Reset value agar memilih file yang sama tetap memicu onChange.
+              e.target.value = '';
+              if (fs.length) void bacaBanyakFile(fs);
+            }}
+            disabled={loading || sedangBaca}
             className="rounded-xl border px-2 py-1 text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-brand-500 file:px-2 file:py-1 file:text-xs file:font-semibold file:text-white" />
         </label>
       </div>
+
+      {sedangBaca && (
+        <p className="mt-2 rounded-lg bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-700">⏳ Membaca file…</p>
+      )}
 
       {infoFile.length > 0 && (
         <div className="mt-2 rounded-lg bg-slate-50 px-2 py-1.5">
