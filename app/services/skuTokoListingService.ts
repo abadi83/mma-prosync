@@ -84,6 +84,7 @@ export interface UpsertListingInput {
   feeLain?: number;
   hpp?: number;
   targetMargin?: number;
+  pajakPersen?: number;
   tayang?: boolean;
   sumber?: string;
 }
@@ -102,6 +103,7 @@ export async function upsertListing(data: UpsertListingInput, tokoId?: string): 
     feeLain: data.feeLain || 0,
     hpp: data.hpp || 0,
     targetMargin: data.targetMargin || 0,
+    pajakPersen: data.pajakPersen || 0,
   });
 
   const { rows } = await query(

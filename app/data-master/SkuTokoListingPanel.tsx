@@ -32,6 +32,7 @@ interface Toko {
   feeLain?: number;
   feeNominal?: number;
   targetMargin?: number;
+  pajakPersen?: number;
 }
 
 const MP_WARNA: Record<string, string> = {
@@ -92,6 +93,7 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
       feeNominal: toko.feeNominal || 0,
       hpp: hppAktual || 0,
       targetMargin: toko.targetMargin || 0,
+      pajakPersen: toko.pajakPersen || 0,
     });
   };
 
@@ -161,6 +163,18 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                 <span className={`col-span-2 font-bold ${l.laba === null ? 'text-slate-400' : l.laba >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
                   {l.laba === null ? 'HPP belum ada' : `${rupiah(l.laba)}${l.marginPersen !== null ? ` • margin ${l.marginPersen.toFixed(1)}%` : ''}`}
                 </span>
+                {(() => {
+                  const u = usulan(l);
+                  if (!u || !u.pajakPersen) return null;
+                  return (
+                    <>
+                      <span className="text-slate-400">Pajak</span>
+                      <span className="col-span-2 text-slate-600">
+                        {u.pajakPersen}% • HPP efektif {rupiah(u.hppEfektif)}
+                      </span>
+                    </>
+                  );
+                })()}
                 <span className="text-slate-400">Sync</span>
                 <span className="col-span-2 text-slate-500">{fmtTanggal(l.terakhirSync)}</span>
               </div>

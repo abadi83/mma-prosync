@@ -108,7 +108,7 @@ export function SkuTab() {
   const [editId, setEditId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [tokoList, setTokoList] = useState<{ id: string; nama: string; marketplace: string; persenFee?: number; feeLain?: number; feeNominal?: number; targetMargin?: number }[]>([]);
+  const [tokoList, setTokoList] = useState<{ id: string; nama: string; marketplace: string; persenFee?: number; feeLain?: number; feeNominal?: number; targetMargin?: number; pajakPersen?: number }[]>([]);
   useEffect(() => {
     fetch('/api/marketplace-toko').then(r => r.ok ? r.json() : []).then(d => setTokoList(Array.isArray(d) ? d : [])).catch(() => {});
   }, []);

@@ -143,4 +143,54 @@ describe('hitungListing — harga usulan per marketplace', () => {
   });
 });
 
+
+describe('hitungListing — pajak menaikkan HPP efektif', () => {
+  it('tanpa pajak, HPP efektif = HPP', () => {
+    const r = hitungListing({ hargaReal: 150000, feePersen: 10, hpp: 100000 });
+    expect(r.hppEfektif).toBe(100000);
+    expect(r.pajakPersen).toBe(0);
+    expect(r.laba).toBe(35000); // 150.000 - 15.000 - 100.000
+  });
+
+  it('pajak 11% menaikkan HPP efektif dan menurunkan laba', () => {
+    const r = hitungListing({ hargaReal: 150000, feePersen: 10, hpp: 100000, pajakPersen: 11 });
+    expect(r.hppEfektif).toBe(111000);
+    expect(r.pajakPersen).toBe(11);
+    expect(r.laba).toBe(24000); // 150.000 - 15.000 - 111.000
+    expect(r.laba).toBeLessThan(35000);
+  });
+
+  it('harga usulan ikut memakai HPP efektif', () => {
+    // (111.000) / (1 - 0.10 - 0.20) = 111.000 / 0.70 = 158.571.4 -> 158.572
+    const r = hitungListing({ hargaReal: 150000, feePersen: 10, hpp: 100000, pajakPersen: 11, targetMargin: 20 });
+    expect(r.hargaUsulan).toBe(158572);
+    expect(r.selisih).toBe(150000 - 158572);
+    expect(r.adaHarga).toBe(false);
+  });
+
+  it('HPP efektif dibulatkan ke rupiah', () => {
+    const r = hitungListing({ hargaReal: 150000, feePersen: 10, hpp: 33333, pajakPersen: 11 });
+    expect(Number.isInteger(r.hppEfektif)).toBe(true);
+    expect(r.hppEfektif).toBe(Math.round(33333 * 1.11));
+  });
+
+  it('markup dihitung terhadap HPP efektif', () => {
+    const r = hitungListing({ hargaReal: 150000, feePersen: 10, hpp: 100000, pajakPersen: 11 });
+    // laba 24.000 / HPP efektif 111.000 = 21.62%
+    expect(r.markupPersen).toBeCloseTo((24000 / 111000) * 100, 5);
+  });
+
+  it('menolak pajak 100% atau lebih', () => {
+    const r = hitungListing({ hargaReal: 150000, feePersen: 10, hpp: 100000, pajakPersen: 100 });
+    expect(r.valid).toBe(false);
+    expect(r.alasan).toContain('Pajak harus 0 sampai kurang dari 100.');
+  });
+
+  it('pajak tidak berpengaruh bila HPP kosong', () => {
+    const r = hitungListing({ hargaReal: 150000, feePersen: 10, pajakPersen: 11 });
+    expect(r.laba).toBeNull();
+    expect(r.hppEfektif).toBe(0);
+  });
+});
+
 });

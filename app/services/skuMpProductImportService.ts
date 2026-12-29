@@ -84,6 +84,7 @@ export async function importProdukMarketplace(
           feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
           feeNominal: toko.feeNominal || 0,
           targetMargin: toko.targetMargin || 0,
+          pajakPersen: toko.pajakPersen || 0,
           hpp: hppById.get(item.skuId) || 0,
           tayang: item.tayang,
           sumber: 'upload',

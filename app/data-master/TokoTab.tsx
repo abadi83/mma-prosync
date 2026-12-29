@@ -7,7 +7,7 @@ import { ModalForm, ModalConfirm } from './modals';
 
 const MARKETPLACES = ['Shopee', 'Tokopedia', 'Lazada', 'TikTok Shop', 'Website'];
 
-const KOSONG = { nama: '', marketplace: '', link: '', persenFee: '', feeNominal: '', feeLain: '', targetMargin: '' };
+const KOSONG = { nama: '', marketplace: '', link: '', persenFee: '', feeNominal: '', feeLain: '', targetMargin: '', pajakPersen: '' };
 
 export function TokoTab() {
   const { items: list, create, update, remove } = useApiList<TokoItem>({ endpoint: '/api/marketplace-toko' });
@@ -28,6 +28,7 @@ export function TokoTab() {
       feeNominal: String(t.feeNominal ?? 0),
       feeLain: String(t.feeLain ?? 0),
       targetMargin: String(t.targetMargin ?? 0),
+      pajakPersen: String(t.pajakPersen ?? 0),
     });
     setEditId(t.id); setShow(true);
   };
@@ -40,6 +41,7 @@ export function TokoTab() {
       feeNominal: +f.feeNominal || 0,
       feeLain: +f.feeLain || 0,
       targetMargin: +f.targetMargin || 0,
+      pajakPersen: +f.pajakPersen || 0,
     };
     if (editId) await update(editId, payload);
     else await create(payload);
@@ -90,20 +92,25 @@ export function TokoTab() {
               <input value={f.targetMargin} onChange={e => setF({ ...f, targetMargin: e.target.value })} placeholder="25" type="number" step="0.1"
                 className="rounded-lg border px-2 py-1 text-sm" />
             </label>
+            <label className="flex flex-col gap-0.5">
+              <span className="text-[10px] font-semibold text-slate-500">Pajak / PPN (%)</span>
+              <input value={f.pajakPersen} onChange={e => setF({ ...f, pajakPersen: e.target.value })} placeholder="11" type="number" step="0.1"
+                className="rounded-lg border px-2 py-1 text-sm" />
+            </label>
           </div>
           <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
             Contoh harga jual Rp 100.000 → diterima{' '}
             <strong className="text-brand-700">
               Rp {contoh({ persenFee: +f.persenFee || 0, feeLain: +f.feeLain || 0, feeNominal: +f.feeNominal || 0 }).toLocaleString('id-ID')}
             </strong>.
-            Target margin dipakai untuk menghitung <strong>harga usulan</strong> per SKU di Master Data.
+            Pajak menaikkan HPP (HPP × (1 + pajak%)), target margin dipakai untuk <strong>harga usulan</strong>.
           </p>
         </div>
       </ModalForm>}
       {delId && <ModalConfirm title="🗑️ Hapus Toko" msg="Yakin hapus toko ini?" onCancel={() => setDelId(null)} onConfirm={async () => { await remove(delId); setDelId(null); }} />}
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
         <table className="w-full text-left text-sm">
-          <thead><tr className="bg-brand-50 text-xs uppercase text-brand-500">{['Nama','Marketplace','Link','Fee MP','Biaya Lain','Biaya Tetap','Terima (Rp100rb)','Aksi'].map(c => <th key={c} className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead>
+          <thead><tr className="bg-brand-50 text-xs uppercase text-brand-500">{['Nama','Marketplace','Link','Fee MP','Biaya Lain','Biaya Tetap','Pajak','Margin','Terima (Rp100rb)','Aksi'].map(c => <th key={c} className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-50 bg-white">
             {list.map((t, i) => (
               <tr key={t.id} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'}>
@@ -113,6 +120,8 @@ export function TokoTab() {
                 <td className="px-3 py-3 text-slate-600">{t.persenFee || 0}%</td>
                 <td className="px-3 py-3 text-slate-600">{t.feeLain || 0}%</td>
                 <td className="px-3 py-3 text-slate-600">{t.feeNominal ? `Rp ${t.feeNominal.toLocaleString('id-ID')}` : '-'}</td>
+                <td className="px-3 py-3 text-slate-600">{t.pajakPersen || 0}%</td>
+                <td className="px-3 py-3 text-slate-600">{t.targetMargin || 0}%</td>
                 <td className="px-3 py-3 font-semibold text-brand-700">Rp {contoh(t).toLocaleString('id-ID')}</td>
                 <td className="px-3 py-3"><div className="flex gap-1"><button onClick={() => openEdit(t)} className="rounded-lg bg-brand-100 px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-200">✏️</button><button onClick={() => setDelId(t.id)} className="rounded-lg bg-red-100 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-200">🗑️</button></div></td>
               </tr>

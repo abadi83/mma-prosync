@@ -14,24 +14,11 @@
  * @param {number} [input.diskon]      diskon nominal (Rp), dipotong dari harga real
  * @param {number} [input.feePersen]   potongan marketplace dalam persen (mis. 8 = 8%)
  * @param {number} [input.feeNominal]  biaya tetap marketplace (Rp)
- * @param {number} [input.feeLain]     biaya lain dalam persen (mis. pajak 1.1)
+ * @param {number} [input.feeLain]     biaya lain dalam persen
  * @param {number} [input.hpp]         HPP/modal per unit (Rp)
  * @param {number} [input.targetMargin] target margin penjualan (%) untuk harga usulan
- * @returns {{ hargaSetelahDiskon:number, diterima:number, feeNominal:number, feePersen:number, hpp:number, laba:number|null, marginPersen:number|null, markupPersen:number|null, targetMargin:number, hargaUsulan:number|null, selisih:number|null, adaHarga:boolean, valid:boolean, alasan:string[] }}
- */
-
-/**
- * Hitung fee marketplace + laba dari harga tayang dan HPP.
- *
- * @param {object} input
- * @param {number} input.hargaReal     harga tayang di marketplace (Rp)
- * @param {number} [input.diskon]      diskon nominal (Rp), dipotong dari harga real
- * @param {number} [input.feePersen]   potongan marketplace dalam persen (mis. 8 = 8%)
- * @param {number} [input.feeNominal]  biaya tetap marketplace (Rp)
- * @param {number} [input.feeLain]     biaya lain dalam persen (mis. pajak 1.1)
- * @param {number} [input.hpp]         HPP/modal per unit (Rp)
- * @param {number} [input.targetMargin] target margin penjualan (%) untuk harga usulan
- * @returns {{ hargaSetelahDiskon:number, diterima:number, feeNominal:number, feePersen:number, hpp:number, laba:number|null, marginPersen:number|null, markupPersen:number|null, targetMargin:number, hargaUsulan:number|null, selisih:number|null, adaHarga:boolean, valid:boolean, alasan:string[] }}
+ * @param {number} [input.pajakPersen] pajak penjualan (%) — menaikkan HPP efektif
+ * @returns {{ hargaSetelahDiskon:number, diterima:number, feeNominal:number, feePersen:number, hpp:number, hppEfektif:number, pajakPersen:number, laba:number|null, marginPersen:number|null, markupPersen:number|null, targetMargin:number, hargaUsulan:number|null, selisih:number|null, adaHarga:boolean, valid:boolean, alasan:string[] }}
  */
 function hitungListing(input) {
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -43,6 +30,7 @@ function hitungListing(input) {
   const feeLain = num(input.feeLain);
   const feeNominal = num(input.feeNominal);
   const hpp = num(input.hpp);
+  const pajakPersen = num(input.pajakPersen);
 
   if (hargaReal < 0) alasan.push('Harga real tidak boleh negatif.');
   if (diskon < 0) alasan.push('Diskon tidak boleh negatif.');
@@ -50,6 +38,7 @@ function hitungListing(input) {
   if (feePersen < 0 || feePersen >= 100) alasan.push('Fee persen harus 0 sampai kurang dari 100.');
   if (feeLain < 0 || feeLain >= 100) alasan.push('Biaya lain harus 0 sampai kurang dari 100.');
   if (feeNominal < 0) alasan.push('Biaya tetap tidak boleh negatif.');
+  if (pajakPersen < 0 || pajakPersen >= 100) alasan.push('Pajak harus 0 sampai kurang dari 100.');
 
   const hargaSetelahDiskon = Math.max(0, hargaReal - diskon);
   // Fee nominal kita: persen potongan MP + biaya lain, ditambah biaya tetap.
@@ -62,18 +51,20 @@ function hitungListing(input) {
   if (hargaReal <= 0) alasan.push('Harga real belum diisi.');
 
   // Laba hanya bermakna bila HPP diketahui (> 0) DAN data dasar valid.
+  // Pajak menaikkan HPP efektif (pola sama dengan hargaKanal.ts). Dibulatkan ke rupiah.
+  const hppEfektif = Math.round(hpp * (1 + pajakPersen / 100));
   const adaHpp = hpp > 0 && valid;
-  const laba = adaHpp ? diterima - hpp : null;
+  const laba = adaHpp ? diterima - hppEfektif : null;
 
   // ── Harga usulan: harga tayang agar margin penjualan mencapai target ──
-  // Rumus: harga = (HPP + biaya tetap) / (1 - fee% - target margin%)
+  // Rumus: harga = (HPP efektif + biaya tetap) / (1 - fee% - target margin%)
   const targetMargin = num(input.targetMargin);
   let hargaUsulan = null;
   let selisih = null;
   if (adaHpp && targetMargin > 0 && targetMargin < 100) {
     const penyebut = 1 - totalPersen / 100 - targetMargin / 100;
     if (penyebut > 1e-9) {
-      hargaUsulan = Math.ceil((hpp + feeNominal) / penyebut);
+      hargaUsulan = Math.ceil((hppEfektif + feeNominal) / penyebut);
       if (hargaReal > 0) selisih = hargaReal - hargaUsulan;
     } else {
       alasan.push('Fee + target margin tidak boleh 100% atau lebih.');
@@ -86,9 +77,11 @@ function hitungListing(input) {
     feeNominal: feeTotal,
     feePersen: totalPersen,
     hpp,
+    hppEfektif,
+    pajakPersen,
     laba,
     marginPersen: adaHpp && diterima > 0 ? (laba / diterima) * 100 : null,
-    markupPersen: adaHpp ? (laba / hpp) * 100 : null,
+    markupPersen: adaHpp && hppEfektif > 0 ? (laba / hppEfektif) * 100 : null,
     targetMargin,
     hargaUsulan,
     selisih,

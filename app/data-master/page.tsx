@@ -31,7 +31,7 @@ const TANPA_LABEL: Tab[] = ['uploadmp'];
 
 export default function DataMasterPage() {
   const [tab, setTab] = useState<Tab>('sku');
-  const [tokoList, setTokoList] = useState<{ id: string; nama: string; marketplace: string; persenFee?: number; feeLain?: number; feeNominal?: number; targetMargin?: number }[]>([]);
+  const [tokoList, setTokoList] = useState<{ id: string; nama: string; marketplace: string; persenFee?: number; feeLain?: number; feeNominal?: number; targetMargin?: number; pajakPersen?: number }[]>([]);
 
   useEffect(() => {
     fetch('/api/marketplace-toko')
