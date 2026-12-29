@@ -301,6 +301,51 @@ export function SkuTab() {
     return map;
   }, [paginated]);
 
+  /* ── Harga MP existing dari upload produk marketplace (tabel sku_toko_listing) ── */
+  type ListingRingkas = { tokoNama: string; marketplace: string; hargaReal: number | null; laba: number | null; marginPersen: number | null; tayang: boolean };
+  const [mpHarga, setMpHarga] = useState<Map<string, ListingRingkas[]>>(new Map());
+
+  useEffect(() => {
+    let batal = false;
+    fetch('/api/sku-toko-listing?byToko=1')
+      .then(r => (r.ok ? r.json() : []))
+      .then((data: any[]) => {
+        if (batal || !Array.isArray(data)) return;
+        const map = new Map<string, ListingRingkas[]>();
+        for (const d of data) {
+          const list = map.get(d.skuId) || [];
+          list.push({
+            tokoNama: d.tokoNama || '',
+            marketplace: d.marketplace || '',
+            hargaReal: d.hargaReal ?? null,
+            laba: d.laba ?? null,
+            marginPersen: d.marginPersen ?? null,
+            tayang: d.tayang !== false,
+          });
+          map.set(d.skuId, list);
+        }
+        setMpHarga(map);
+      })
+      .catch(() => { if (!batal) setMpHarga(new Map()); });
+    return () => { batal = true; };
+  }, []);
+
+  /** Ringkasan harga MP satu SKU: harga terendah–tertinggi + jumlah toko tayang. */
+  const ringkasMp = (skuId: string) => {
+    const list = (mpHarga.get(skuId) || []).filter(l => l.tayang && (l.hargaReal || 0) > 0);
+    if (list.length === 0) return null;
+    const harga = list.map(l => l.hargaReal as number);
+    const labs = list.map(l => l.laba).filter((v): v is number => typeof v === 'number');
+    return {
+      jumlah: list.length,
+      min: Math.min(...harga),
+      max: Math.max(...harga),
+      labaMin: labs.length ? Math.min(...labs) : null,
+      labaMax: labs.length ? Math.max(...labs) : null,
+      detail: list,
+    };
+  };
+
   /* ── Gambar SKU halaman aktif + hover popup (tidak mengubah alur klik/edit) ── */
   const [gambarMap, setGambarMap] = useState<Record<string, string>>({});
   const [hoverImg, setHoverImg] = useState<{ src: string; nama: string; x: number; y: number } | null>(null);
@@ -815,6 +860,31 @@ export function SkuTab() {
           {[['SKU', detailItem.sku], ['Nama', detailItem.nama], ['Grade', detailItem.grade], ['Kategori', detailItem.kategori], ['Satuan', detailItem.satuan], ['Supplier', detailItem.supplier || '-'], ['Kode Supplier Varian', detailItem.kodeSupplierVarian || '-'], ['Status Edit Gambar', detailItem.statusEditGambar || '-'], ['Harga Modal Lama', detailItem.hargaModalLama ? `Rp ${detailItem.hargaModalLama.toLocaleString('id-ID')}` : '⚠ Belum ada'], ['Harga Baru', `Rp ${detailItem.hargaBaru.toLocaleString('id-ID')}`], ['Harga Jual', `Rp ${detailItem.hargaJual.toLocaleString('id-ID')}`], ['Diskon', detailItem.diskonPersen ? `${detailItem.diskonPersen}%` : '-'], ['Harga Discount', detailItem.hargaDiskon > 0 ? `Rp ${detailItem.hargaDiskon.toLocaleString('id-ID')}` : '-'], ['Stok', String(detailItem.stok)], ['Min Stok', String(detailItem.minStok)], ['Aktif', detailItem.aktif === 1 ? '✅ Ya' : '❌ Tidak'], ['Perubahan Harga Beli', detailItem.perubahanHargaBeli || '-'], ['SKU Induk', detailItem.parentSku || (detailItem.sku.includes('+') ? `auto: ${detailItem.sku.split('+')[0]}` : '-')], ['Tipe Stok', detailItem.tipeStok === 'share' ? '🔗 Share' : 'Mandiri'], ['Varian (anak)', (() => { const r = relasiInduk.get(detailItem.sku); if (r?.status === 'varian') return `→ ${r.parent}`; const n = skus.filter(v => v.sku !== detailItem.sku && (v.tipeStok || 'mandiri') === 'share' && resolveSkuStok(v.sku, v.parentSku, v.tipeStok) === detailItem.sku).length; return n > 0 ? `${n} varian menginduk` : '-'; })()]].map(([label, val]) => (<div key={label} className="flex flex-col"><span className="text-xs text-slate-400">{label}</span><span className="font-medium text-slate-800">{val}</span></div>))}
         </div>
         <div className="mt-3"><span className="text-xs text-slate-400">Status Upload Toko</span><div className="mt-1 flex flex-wrap gap-1">{(() => { const mps = extractMarketplaces(detailItem.statusUploadToko); const seen = new Set<string>(); const uniq = mps.filter(m => { if (seen.has(m.name)) return false; seen.add(m.name); return true; }); return uniq.length > 0 ? uniq.map((mp, i) => <span key={i} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${mp.color}`}>{mp.name}</span>) : <span className="text-sm text-slate-400">-</span>; })()}</div></div>
+        {(() => {
+          const mp = ringkasMp(detailItem.id);
+          if (!mp) return <div className="mt-3"><span className="text-xs text-slate-400">💜 Harga MP (dari upload)</span><div className="mt-1"><span className="text-sm text-slate-400">Belum ada data — upload produk marketplace</span></div></div>;
+          return (
+            <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/60 p-2.5">
+              <p className="text-xs font-bold text-violet-700">💜 Harga MP Existing ({mp.jumlah} toko)</p>
+              <div className="mt-1.5 space-y-1">
+                {mp.detail.map((d, i) => (
+                  <div key={i} className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                    <span className="font-semibold text-slate-700">{d.marketplace} — {d.tokoNama}</span>
+                    <span className="flex items-center gap-2">
+                      <span className="font-semibold text-violet-700">Rp {(d.hargaReal || 0).toLocaleString('id-ID')}</span>
+                      {typeof d.laba === 'number' && (
+                        <span className={`text-[10px] font-semibold ${d.laba >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                          laba Rp {d.laba.toLocaleString('id-ID')}
+                        </span>
+                      )}
+                      {d.marginPersen !== null && <span className="text-[10px] text-slate-400">{d.marginPersen.toFixed(1)}%</span>}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
         <div className="mt-3"><span className="text-xs text-slate-400">🖼️ Update Gambar per Toko</span><div className="mt-1 flex flex-wrap gap-1">{(() => { const tokos = (detailItem.gambarToko || '').split('|').map(s => s.trim()).filter(Boolean); return tokos.length > 0 ? tokos.map((t, i) => <span key={i} className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">✅ {t}</span>) : <span className="text-sm text-slate-400">-</span>; })()}</div></div>
         {detailItem.videoKonten && <div className="mt-3"><span className="text-xs text-slate-400">🎬 Video Konten</span><div className="mt-1"><span className="rounded-full bg-pink-100 px-2 py-0.5 text-xs font-semibold text-pink-700">Sudah dibuat</span></div></div>}
 
@@ -845,7 +915,7 @@ export function SkuTab() {
 
       {/* ── Tabel utama ── */}
       <SkuTableScroll>
-        <table className="w-full table-fixed text-left text-xs" style={{ minWidth: '1140px' }}>
+        <table className="w-full table-fixed text-left text-xs" style={{ minWidth: '1330px' }}>
           <thead><tr className="bg-brand-50 text-[11px] uppercase text-brand-500">
             <th className="px-1.5 py-2 font-semibold w-[80px]">SKU</th>
             <th className="px-1.5 py-2 font-semibold w-[180px]">Nama</th>
@@ -856,6 +926,8 @@ export function SkuTab() {
             <th className="px-1.5 py-2 font-semibold w-[80px]">Harga Jual</th>
             <th className="px-1.5 py-2 font-semibold w-[80px]">Harga Web</th>
             <th className="px-1.5 py-2 font-semibold w-[80px]">Harga Reseller</th>
+            <th className="px-1.5 py-2 font-semibold w-[96px]">Harga MP</th>
+            <th className="px-1.5 py-2 font-semibold w-[80px]">Laba MP</th>
             <th className="px-1.5 py-2 font-semibold w-[52px]">Diskon</th>
             <th className="px-1.5 py-2 font-semibold w-[88px]">Hrg Diskon</th>
             <th className="px-1.5 py-2 font-semibold w-[50px]">Stok</th>
@@ -864,7 +936,7 @@ export function SkuTab() {
             <th className="px-1.5 py-2 font-semibold w-[56px]">Aksi</th>
           </tr></thead>
           <tbody className="divide-y divide-slate-50 bg-white">
-            {paginated.length === 0 ? <tr><td colSpan={15} className="py-10 text-center text-slate-400">{skus.length > 0 ? 'Tidak ada SKU yang cocok dengan filter ini. 🎉' : 'Tidak ada SKU. Upload file Excel atau tambah manual.'}</td></tr>
+            {paginated.length === 0 ? <tr><td colSpan={17} className="py-10 text-center text-slate-400">{skus.length > 0 ? 'Tidak ada SKU yang cocok dengan filter ini. 🎉' : 'Tidak ada SKU. Upload file Excel atau tambah manual.'}</td></tr>
               : paginated.map((item, i) => (<tr
                 key={item.id}
                 className={`${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'} ${item.stok < item.minStok ? 'border-l-4 border-l-red-400' : ''} cursor-pointer hover:bg-brand-50/50`}
@@ -882,6 +954,33 @@ export function SkuTab() {
                 <td className="px-1.5 py-1.5 text-[11px] font-semibold text-brand-700 whitespace-nowrap">Rp {item.hargaJual.toLocaleString('id-ID')}</td>
                 <td className="px-1.5 py-1.5 text-[11px] font-semibold text-sky-700 whitespace-nowrap">{(() => { const w = hitungHargaWeb(item.hargaBaru, kanalSettings); return w > 0 ? `Rp ${w.toLocaleString('id-ID')}` : <span className="text-slate-300">-</span>; })()}</td>
                 <td className="px-1.5 py-1.5 text-[11px] font-semibold text-emerald-700 whitespace-nowrap">{(() => { const r = hitungHargaReseller(item.hargaBaru, kanalSettings); return r > 0 ? `Rp ${r.toLocaleString('id-ID')}` : <span className="text-slate-300">-</span>; })()}</td>
+                <td className="px-1.5 py-1.5 text-[11px] whitespace-nowrap">{(() => {
+                  const mp = ringkasMp(item.id);
+                  if (!mp) return <span className="text-slate-300" title="Belum ada upload produk marketplace">-</span>;
+                  const sama = mp.min === mp.max;
+                  const judul = mp.detail.map(d => `${d.marketplace} — ${d.tokoNama}: Rp ${(d.hargaReal || 0).toLocaleString('id-ID')}`).join('\n');
+                  return (
+                    <span className="font-semibold text-violet-700" title={judul}>
+                      {sama
+                        ? `Rp ${mp.min.toLocaleString('id-ID')}`
+                        : `Rp ${mp.min.toLocaleString('id-ID')}–${mp.max.toLocaleString('id-ID')}`}
+                      {mp.jumlah > 1 && <span className="ml-0.5 text-[9px] font-normal text-violet-400">({mp.jumlah})</span>}
+                    </span>
+                  );
+                })()}</td>
+                <td className="px-1.5 py-1.5 text-[11px] whitespace-nowrap">{(() => {
+                  const mp = ringkasMp(item.id);
+                  if (!mp || mp.labaMin === null) return <span className="text-slate-300">-</span>;
+                  const negatif = mp.labaMin < 0;
+                  const judul = mp.detail.map(d => `${d.marketplace}: laba ${typeof d.laba === 'number' ? `Rp ${d.laba.toLocaleString('id-ID')}` : '-'}`).join('\n');
+                  return (
+                    <span className={`font-semibold ${negatif ? 'text-red-600' : 'text-emerald-600'}`} title={judul}>
+                      {mp.labaMin === mp.labaMax
+                        ? `Rp ${mp.labaMin.toLocaleString('id-ID')}`
+                        : `Rp ${mp.labaMin.toLocaleString('id-ID')}–${mp.labaMax!.toLocaleString('id-ID')}`}
+                    </span>
+                  );
+                })()}</td>
                 <td className="px-1.5 py-1.5 text-[11px] whitespace-nowrap">{item.diskonPersen > 0 ? <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-600">−{item.diskonPersen}%</span> : <span className="text-slate-300">-</span>}</td>
                 <td className="px-1.5 py-1.5 text-[11px] font-semibold text-rose-600 whitespace-nowrap">{item.hargaDiskon > 0 ? `Rp ${item.hargaDiskon.toLocaleString('id-ID')}` : <span className="text-slate-300">-</span>}</td>
                 <td className="px-1.5 py-1.5"><span className={`text-[11px] font-semibold ${item.stok < item.minStok ? 'text-red-500' : item.stok === 0 ? 'text-slate-400' : 'text-slate-700'}`}>{item.stok}{item.stok < item.minStok && ' ⚠'}</span></td>

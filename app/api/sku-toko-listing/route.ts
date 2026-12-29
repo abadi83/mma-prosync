@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { AUTH_COOKIE, verifyAuthToken } from '@/app/lib/authToken';
-import { getListingBySku, getListingByToko, upsertListing, deleteListing } from '@/app/services/skuTokoListingService';
+import { getListingBySku, getListingByToko, getListingRingkas, upsertListing, deleteListing } from '@/app/services/skuTokoListingService';
 
 export const dynamic = 'force-dynamic';
 const json = (data: any, status = 200) => NextResponse.json(data, { status });
@@ -25,6 +25,10 @@ export async function GET(request: Request) {
     const skuId = searchParams.get('skuId');
     const tokoMpId = searchParams.get('tokoMpId');
 
+    // Ringkasan seluruh listing untuk tabel Master SKU (satu request).
+    if (searchParams.get('byToko') === '1') {
+      return json(await getListingRingkas(payload.tokoId));
+    }
     if (skuId) return json(await getListingBySku(skuId, payload.tokoId));
     if (tokoMpId) return json(await getListingByToko(tokoMpId, payload.tokoId));
     return json({ error: 'skuId atau tokoMpId wajib diisi.' }, 400);

@@ -143,6 +143,36 @@ export async function upsertListing(data: UpsertListingInput, tokoId?: string): 
   return match || mapRow(rows[0]);
 }
 
+/** Semua listing milik toko ini, dikelompokkan per SKU (untuk tabel Master SKU). */
+export async function getListingRingkas(tokoId?: string): Promise<Array<{
+  skuId: string;
+  tokoNama: string;
+  marketplace: string;
+  hargaReal: number | null;
+  laba: number | null;
+  marginPersen: number | null;
+  tayang: boolean;
+}>> {
+  const { rows } = await query(
+    `SELECT l.sku_id, t.nama AS toko_nama, t.marketplace,
+            l.harga_real, l.laba, l.margin_persen, l.tayang
+       FROM sku_toko_listing l
+       JOIN marketplace_toko t ON t.id = l.toko_mp_id
+      WHERE l.toko_id = $1
+      ORDER BY l.sku_id, t.marketplace, t.nama`,
+    [tokoId || DEFAULT_TOKO]
+  );
+  return rows.map(r => ({
+    skuId: r.sku_id,
+    tokoNama: r.toko_nama || '',
+    marketplace: r.marketplace || '',
+    hargaReal: num(r.harga_real),
+    laba: num(r.laba),
+    marginPersen: num(r.margin_persen),
+    tayang: r.tayang !== false,
+  }));
+}
+
 /** Hapus satu listing (mis. SKU tidak lagi tayang di toko itu). */
 export async function deleteListing(id: string, tokoId?: string): Promise<boolean> {
   const { rowCount } = await query(
