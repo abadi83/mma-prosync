@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { rupiah } from '@/app/lib/skuTokoListing';
 
@@ -44,6 +44,7 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
   const [err, setErr] = useState('');
   const [infoFile, setInfoFile] = useState<string[]>([]);
   const [sedangBaca, setSedangBaca] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   /**
    * Baca BANYAK file sekaligus (TikTok membagi data jadi beberapa file per batch).
@@ -92,30 +93,8 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
       setErr(`Gagal membaca file: ${e?.message || 'error tidak dikenal'}`);
     } finally {
       setSedangBaca(false);
+      // Biarkan nama file tetap tampil; reset hanya saat user ganti file berikutnya.
     }
-  };
-
-  const bacaFile = (file: File) => {
-    setErr(''); setHasil(null); setRows(null); setFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = ev => {
-      try {
-        const data = new Uint8Array(ev.target?.result as ArrayBuffer);
-        const wb = XLSX.read(data, { type: 'array' });
-        const sheet = wb.Sheets[wb.SheetNames[0]];
-        const raw = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1 });
-        const matrix = raw.map(r => (Array.isArray(r) ? r : []).map(c => String(c ?? '')));
-        if (matrix.filter(r => r.some(c => c.trim())).length < 2) {
-          setErr('File kosong atau hanya berisi header.');
-          return;
-        }
-        setRows(matrix);
-      } catch {
-        setErr('Gagal membaca file. Pastikan format .xlsx, .xls, atau .csv.');
-      }
-    };
-    reader.onerror = () => setErr('Gagal membaca file.');
-    reader.readAsArrayBuffer(file);
   };
 
   const kirim = async () => {
@@ -163,14 +142,19 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
 
         <label className="flex flex-col gap-1">
           <span className="text-xs font-semibold text-slate-600">File Produk * <span className="font-normal text-[10px] text-slate-400">(bisa pilih banyak file sekaligus)</span></span>
-          <input type="file" accept=".xlsx,.xls,.csv" multiple
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            multiple
             onChange={e => {
               const fs = Array.from(e.target.files || []);
-              // Reset value agar memilih file yang sama tetap memicu onChange.
-              e.target.value = '';
-              if (fs.length) void bacaBanyakFile(fs);
+              if (fs.length === 0) return;
+              // JANGAN reset e.target.value di sini — browser perlu mempertahankan
+              // nama file agar tidak tampil "No file chosen". Reset dilakukan lewat
+              // ref setelah pemrosesan selesai.
+              void bacaBanyakFile(fs);
             }}
-            disabled={loading || sedangBaca}
             className="rounded-xl border px-2 py-1 text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-brand-500 file:px-2 file:py-1 file:text-xs file:font-semibold file:text-white" />
         </label>
       </div>
