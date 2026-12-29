@@ -3,6 +3,7 @@ import { getMarketplaceToko } from './marketplaceTokoService';
 import { upsertListing } from './skuTokoListingService';
 import { parseProductRows, cocokkanSku } from '@/app/lib/skuMpProductImport';
 import { hitungListing } from '@/app/lib/skuTokoListing';
+import { simpanTidakCocok, hapusSudahCocok } from './skuMpTidakCocokService';
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
 
@@ -24,6 +25,8 @@ export interface ImportResult {
   rugi: Array<{ skuMp: string; namaMp: string; hargaReal: number; laba: number }>;
   /** SKU tanpa HPP — laba tidak bisa dihitung. */
   tanpaHpp: number;
+  /** Jumlah SKU tidak cocok yang disimpan ke daftar tindak lanjut. */
+  tersimpanTidakCocok: number;
   detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
   pesan: string[];
 }
@@ -150,6 +153,28 @@ export async function importProdukMarketplace(
     }
   }
 
+  // Simpan SKU yang tidak cocok agar bisa ditindaklanjuti di Master SKU.
+  let tersimpanTidakCocok = 0;
+  try {
+    tersimpanTidakCocok = await simpanTidakCocok(
+      tidakCocok.map(i => ({
+        skuMp: i.skuMp,
+        skuIndukMp: i.skuIndukMp,
+        namaMp: i.namaMp,
+        hargaReal: i.hargaReal,
+        stok: i.stok,
+        urlProduk: i.urlProduk,
+        tayang: i.tayang,
+      })),
+      tokoMpId,
+      owner
+    );
+    // Bersihkan dari daftar tidak-cocok bila SKU-nya kini sudah ada di master.
+    await hapusSudahCocok(cocok.map(c => c.skuMp), tokoMpId, owner);
+  } catch (err: any) {
+    pesan.push(`Gagal menyimpan daftar SKU tidak cocok: ${err?.message || err}`);
+  }
+
   return {
     tokoMpId,
     tokoNama: toko.nama,
@@ -166,6 +191,7 @@ export async function importProdukMarketplace(
     viaInduk: cocok.filter(c => c.via === 'sku-induk').length,
     rugi,
     tanpaHpp,
+    tersimpanTidakCocok,
     detailTidakCocok: tidakCocok.slice(0, 50).map(i => ({ skuMp: i.skuMp, namaMp: i.namaMp, hargaReal: i.hargaReal })),
     pesan,
   };

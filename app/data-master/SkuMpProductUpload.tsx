@@ -26,6 +26,7 @@ interface Hasil {
   viaInduk: number;
   rugi: Array<{ skuMp: string; namaMp: string; hargaReal: number; laba: number }>;
   tanpaHpp: number;
+  tersimpanTidakCocok: number;
   detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
   pesan: string[];
 }
@@ -214,6 +215,11 @@ function HasilImport({ hasil }: { hasil: Hasil }) {
             ))}
           </div>
           <p className="mt-1 text-[10px] text-slate-400">Tambahkan SKU tersebut ke Master Data, lalu unggah ulang.</p>
+          {hasil.tersimpanTidakCocok > 0 && (
+            <p className="mt-1 text-[10px] font-semibold text-amber-700">
+              ✓ {hasil.tersimpanTidakCocok} SKU tersimpan di daftar "Belum terdaftar" (lihat di tab SKU).
+            </p>
+          )}
         </details>
       )}
 

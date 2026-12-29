@@ -11,6 +11,7 @@ import { deteksiParentSku, resolveSkuStok } from '@/app/lib/skuParent';
 import { hitungHargaWeb, hitungHargaReseller, type HargaKanalSettings } from '@/app/lib/hargaKanal';
 import { ModalConfirm } from './modals';
 import { SkuTokoListingPanel } from './SkuTokoListingPanel';
+import { SkuMpTidakCocokPanel } from './SkuMpTidakCocokPanel';
 import SkuTableScroll from './SkuTableScroll';
 
 /* ── helper: ekstrak marketplace dari status upload ── */
@@ -104,6 +105,8 @@ export function SkuTab() {
   const [urutan, setUrutan] = useState('terbaru');
   const [relasiFilter, setRelasiFilter] = useState('semua');
   const [hppFilter, setHppFilter] = useState<'semua' | 'tanpa-hpp' | 'tanpa-hj'>('semua');
+  /** Filter berbasis data marketplace yang di-upload. */
+  const [mpFilter, setMpFilter] = useState<'semua' | 'mp-rugi' | 'mp-tanpa' | 'mp-ada'>('semua');
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -270,37 +273,6 @@ export function SkuTab() {
     return map;
   }, [skus]);
 
-  const filtered = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    let list = skus;
-    if (q) list = list.filter(i => i.nama.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q));
-    if (hppFilter === 'tanpa-hpp') list = list.filter(i => !i.hargaBaru || i.hargaBaru <= 0);
-    if (hppFilter === 'tanpa-hj') list = list.filter(i => !i.hargaJual || i.hargaJual <= 0);
-    if (relasiFilter !== 'semua') list = list.filter(i => relasiInduk.get(i.sku)?.status === relasiFilter);
-    const timestamp = (i: SkuItem) => Date.parse(i.createdAt || '') || 0;
-    return [...list].sort((a, b) =>
-      (urutan === 'terbaru' ? timestamp(b) - timestamp(a) : 0) || a.nama.localeCompare(b.nama) || a.sku.localeCompare(b.sku));
-  }, [skus, search, hppFilter, relasiFilter, relasiInduk, urutan]);
-
-  // ⚠️ Jumlah SKU yang belum punya HPP (Harga Beli/Baru) — biar user/pegawai tahu harus ngelengkapi apa
-  const tanpaHppCount = useMemo(() => skus.filter(s => !s.hargaBaru || s.hargaBaru <= 0).length, [skus]);
-
-  // ⚡ Pagination: jangan render 4700+ baris sekaligus (penyebab lambat)
-  const PAGE_SIZE = 50;
-  const [page, setPage] = useState(1);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paginated = useMemo(() => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filtered, safePage]);
-
-  // ⚡ Cache hasil parse marketplace per SKU (hindari split string berulang)
-  const mpCache = useMemo(() => {
-    const map = new Map<string, { name: string; color: string }[]>();
-    for (const item of paginated) {
-      map.set(item.id, extractMarketplaces(item.statusUploadToko));
-    }
-    return map;
-  }, [paginated]);
-
   /* ── Harga MP existing dari upload produk marketplace (tabel sku_toko_listing) ── */
   type ListingRingkas = { tokoNama: string; marketplace: string; hargaReal: number | null; laba: number | null; marginPersen: number | null; tayang: boolean };
   const [mpHarga, setMpHarga] = useState<Map<string, ListingRingkas[]>>(new Map());
@@ -329,6 +301,47 @@ export function SkuTab() {
       .catch(() => { if (!batal) setMpHarga(new Map()); });
     return () => { batal = true; };
   }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase().trim();
+    let list = skus;
+    if (q) list = list.filter(i => i.nama.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q));
+    if (hppFilter === 'tanpa-hpp') list = list.filter(i => !i.hargaBaru || i.hargaBaru <= 0);
+    if (hppFilter === 'tanpa-hj') list = list.filter(i => !i.hargaJual || i.hargaJual <= 0);
+    if (relasiFilter !== 'semua') list = list.filter(i => relasiInduk.get(i.sku)?.status === relasiFilter);
+    // Filter marketplace: berdasarkan listing yang sudah di-upload.
+    if (mpFilter !== 'semua') {
+      list = list.filter(i => {
+        const daftar = (mpHarga.get(i.id) || []).filter(l => l.tayang && (l.hargaReal || 0) > 0);
+        if (mpFilter === 'mp-tanpa') return daftar.length === 0;
+        if (mpFilter === 'mp-ada') return daftar.length > 0;
+        if (mpFilter === 'mp-rugi') return daftar.some(l => typeof l.laba === 'number' && l.laba < 0);
+        return true;
+      });
+    }
+    const timestamp = (i: SkuItem) => Date.parse(i.createdAt || '') || 0;
+    return [...list].sort((a, b) =>
+      (urutan === 'terbaru' ? timestamp(b) - timestamp(a) : 0) || a.nama.localeCompare(b.nama) || a.sku.localeCompare(b.sku));
+  }, [skus, search, hppFilter, relasiFilter, relasiInduk, urutan, mpFilter, mpHarga]);
+
+  // ⚠️ Jumlah SKU yang belum punya HPP (Harga Beli/Baru) — biar user/pegawai tahu harus ngelengkapi apa
+  const tanpaHppCount = useMemo(() => skus.filter(s => !s.hargaBaru || s.hargaBaru <= 0).length, [skus]);
+
+  // ⚡ Pagination: jangan render 4700+ baris sekaligus (penyebab lambat)
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginated = useMemo(() => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filtered, safePage]);
+
+  // ⚡ Cache hasil parse marketplace per SKU (hindari split string berulang)
+  const mpCache = useMemo(() => {
+    const map = new Map<string, { name: string; color: string }[]>();
+    for (const item of paginated) {
+      map.set(item.id, extractMarketplaces(item.statusUploadToko));
+    }
+    return map;
+  }, [paginated]);
 
   /** Ringkasan harga MP satu SKU: harga terendah–tertinggi + jumlah toko tayang. */
   const ringkasMp = (skuId: string) => {
@@ -661,6 +674,8 @@ export function SkuTab() {
   return (
     <div>
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-brand-500 to-brand-300" />
+      <SkuMpTidakCocokPanel />
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="text-lg font-bold text-slate-800 sm:text-xl">📦 Master SKU</h2><p className="text-sm text-slate-500">{filtered.length} dari {skus.length} SKU{tanpaHppCount > 0 && <span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">⚠️ {tanpaHppCount} tanpa HPP</span>}</p></div>
         <div className="flex gap-2 flex-wrap">
@@ -674,6 +689,12 @@ export function SkuTab() {
             <option value="induk">SKU Induk</option>
             <option value="varian">Varian (ikut stok induk)</option>
             <option value="mandiri">SKU Mandiri</option>
+          </select>
+          <select aria-label="Filter data marketplace" value={mpFilter} onChange={e => { setMpFilter(e.target.value as typeof mpFilter); setPage(1); }} className="rounded-xl border border-violet-200 bg-white px-2 py-1.5 text-xs font-semibold text-violet-700 focus:border-violet-500 focus:outline-none" title="Filter berdasarkan upload produk marketplace">
+            <option value="semua">Semua Data MP</option>
+            <option value="mp-ada">💜 Ada di Marketplace</option>
+            <option value="mp-tanpa">⬜ Belum ada di Marketplace</option>
+            <option value="mp-rugi">🔴 Laba MP Rugi</option>
           </select>
           <select value={hppFilter} onChange={e => { setHppFilter(e.target.value as 'semua' | 'tanpa-hpp' | 'tanpa-hj'); setPage(1); }} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 focus:border-brand-500 focus:outline-none" title="Filter Harga">
             <option value="semua">Semua Harga</option>
