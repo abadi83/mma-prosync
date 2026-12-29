@@ -16,6 +16,9 @@ export interface ImportResult {
   tidakCocok: number;
   tersimpan: number;
   gagal: number;
+  dilewatiVarian: number;
+  barisHeader?: number;
+  viaInduk: number;
   detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
   pesan: string[];
 }
@@ -53,30 +56,50 @@ export async function importProdukMarketplace(
 
   // Master SKU + HPP untuk pencocokan & perhitungan laba.
   const { rows: masterRows } = await query(
-    'SELECT id, sku, kode_supplier_varian, harga_beli_baru FROM sku_master WHERE toko_id = $1',
+    'SELECT id, sku, kode_supplier_varian, harga_beli_baru, parent_sku FROM sku_master WHERE toko_id = $1',
     [owner]
   );
   const masters = masterRows.map(r => ({
     id: r.id,
     sku: r.sku,
     kodeSupplierVarian: r.kode_supplier_varian || '',
+    parentSku: r.parent_sku || '',
     hpp: Number(r.harga_beli_baru || 0),
   }));
 
   const { cocok, tidakCocok } = cocokkanSku(parse.items, masters);
   const hppById = new Map(masters.map(m => [m.id, m.hpp]));
 
+  // Bila beberapa baris marketplace memetakan ke SKU master yang sama (mis. varian
+  // berbagi stok yang cocok lewat SKU Induk), hanya satu yang boleh menimpa listing.
+  // Aturan: prioritas cocok-langsung (sku/kode-varian) DI ATAS fallback sku-induk,
+  // lalu harga tertinggi. Mencegah baris varian menimpa harga induk.
+  const prioritas = (via?: string) => (via === 'sku-induk' ? 0 : 1);
+  const bestMatch = new Map<string, typeof cocok[number]>();
+  for (const item of cocok) {
+    const lama = bestMatch.get(item.skuId);
+    if (!lama) { bestMatch.set(item.skuId, item); continue; }
+    const pBaru = prioritas(item.via);
+    const pLama = prioritas(lama.via);
+    if (pBaru > pLama || (pBaru === pLama && item.hargaReal > lama.hargaReal)) {
+      bestMatch.set(item.skuId, item);
+    }
+  }
+  const akanSimpan = [...bestMatch.values()];
+  const dilewatiVarian = cocok.length - akanSimpan.length;
+
   let tersimpan = 0;
   let gagal = 0;
   const pesan: string[] = [];
 
-  for (const item of cocok) {
+  for (const item of akanSimpan) {
     try {
       await upsertListing(
         {
           skuId: item.skuId,
           tokoMpId,
           skuMp: item.skuMp,
+          skuIndukMp: item.skuIndukMp,
           namaMp: item.namaMp,
           urlProduk: item.urlProduk,
           hargaReal: item.hargaReal,
@@ -109,6 +132,9 @@ export async function importProdukMarketplace(
     tidakCocok: tidakCocok.length,
     tersimpan,
     gagal,
+    dilewatiVarian,
+    barisHeader: parse.barisHeader,
+    viaInduk: cocok.filter(c => c.via === 'sku-induk').length,
     detailTidakCocok: tidakCocok.slice(0, 50).map(i => ({ skuMp: i.skuMp, namaMp: i.namaMp, hargaReal: i.hargaReal })),
     pesan,
   };

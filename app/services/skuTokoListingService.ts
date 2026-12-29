@@ -8,6 +8,7 @@ export interface SkuTokoListing {
   tokoNama: string;
   marketplace: string;
   skuMp: string;
+  skuIndukMp: string;
   namaMp: string;
   urlProduk: string;
   hargaReal: number | null;
@@ -34,6 +35,7 @@ function mapRow(row: any): SkuTokoListing {
     tokoNama: row.toko_nama || '',
     marketplace: row.marketplace || '',
     skuMp: row.sku_mp || '',
+    skuIndukMp: row.sku_induk_mp || '',
     namaMp: row.nama_mp || '',
     urlProduk: row.url_produk || '',
     hargaReal: num(row.harga_real),
@@ -75,6 +77,7 @@ export interface UpsertListingInput {
   skuId: string;
   tokoMpId: string;
   skuMp?: string;
+  skuIndukMp?: string;
   namaMp?: string;
   urlProduk?: string;
   hargaReal: number;
@@ -108,12 +111,13 @@ export async function upsertListing(data: UpsertListingInput, tokoId?: string): 
 
   const { rows } = await query(
     `INSERT INTO sku_toko_listing
-       (toko_id, sku_id, toko_mp_id, sku_mp, nama_mp, url_produk,
+       (toko_id, sku_id, toko_mp_id, sku_mp, sku_induk_mp, nama_mp, url_produk,
         harga_real, harga_setelah_diskon, fee_persen, fee_nominal,
         hpp_snapshot, laba, margin_persen, tayang, sumber, terakhir_sync)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NOW())
      ON CONFLICT (sku_id, toko_mp_id) DO UPDATE SET
        sku_mp = EXCLUDED.sku_mp,
+       sku_induk_mp = EXCLUDED.sku_induk_mp,
        nama_mp = EXCLUDED.nama_mp,
        url_produk = EXCLUDED.url_produk,
        harga_real = EXCLUDED.harga_real,
@@ -130,7 +134,7 @@ export async function upsertListing(data: UpsertListingInput, tokoId?: string): 
      RETURNING *`,
     [
       tokoId || DEFAULT_TOKO, data.skuId, data.tokoMpId,
-      data.skuMp || '', data.namaMp || '', data.urlProduk || '',
+      data.skuMp || '', data.skuIndukMp || '', data.namaMp || '', data.urlProduk || '',
       data.hargaReal, hit.hargaSetelahDiskon, hit.feePersen, hit.feeNominal,
       hit.hpp, hit.laba, hit.marginPersen,
       data.tayang !== false, data.sumber || 'upload',

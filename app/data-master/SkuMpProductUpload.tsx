@@ -21,6 +21,9 @@ interface Hasil {
   tidakCocok: number;
   tersimpan: number;
   gagal: number;
+  dilewatiVarian: number;
+  barisHeader?: number;
+  viaInduk: number;
   detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
   pesan: string[];
 }
@@ -152,7 +155,22 @@ function HasilImport({ hasil }: { hasil: Hasil }) {
         <span className="text-slate-500">Dilewati</span><span className="font-semibold text-slate-600">{hasil.dilewati}</span>
         <span className="text-slate-500">Gagal</span>
         <span className={`font-semibold ${hasil.gagal ? 'text-red-600' : 'text-slate-600'}`}>{hasil.gagal}</span>
+        {hasil.viaInduk > 0 && (
+          <>
+            <span className="text-slate-500">Via SKU Induk</span>
+            <span className="font-semibold text-indigo-600">{hasil.viaInduk}</span>
+          </>
+        )}
+        {hasil.dilewatiVarian > 0 && (
+          <>
+            <span className="text-slate-500">Varian dilewati</span>
+            <span className="font-semibold text-amber-600">{hasil.dilewatiVarian}</span>
+          </>
+        )}
       </div>
+      {hasil.barisHeader && (
+        <p className="mt-1 text-[10px] text-slate-400">Header terdeteksi di baris {hasil.barisHeader}.</p>
+      )}
 
       {hasil.detailTidakCocok.length > 0 && (
         <details className="mt-2">

@@ -6,10 +6,15 @@
  */
 'use strict';
 
-/** Alias header -> field internal. Urutan penting: yang lebih spesifik dulu. */
+/** Alias header -> field internal. Urutan penting: yang lebih spesifik dulu.
+ *  CATATAN: 'sku' harus dicoba SEBELUM 'kode produk' — pada file Shopee/TikTok,
+ *  kolom "Kode Produk" adalah ID marketplace (mis. 58118297790), sedangkan
+ *  kolom "SKU" berisi SKU internal (mis. 200973). */
 const ALIAS = {
-  skuMp: ['sku marketplace', 'sku mp', 'kode produk', 'sku', 'seller sku', 'variation id', 'product id'],
-  namaMp: ['nama produk', 'nama barang', 'judul produk', 'nama', 'title', 'product name'],
+  skuIndukMp: ['sku induk', 'parent sku', 'induk sku', 'sku parent', 'parent'],
+  skuMp: ['seller sku', 'sku marketplace', 'sku mp', 'variation sku', 'sku', 'sku varian', 'kode variasi',
+          'kode produk', 'product id', 'variation id'],
+  namaMp: ['nama produk', 'nama barang', 'judul produk', 'nama variasi', 'variasi', 'nama', 'title', 'product name'],
   hargaReal: ['harga setelah diskon', 'harga jual', 'harga tayang', 'harga', 'price', 'harga asli'],
   diskon: ['diskon', 'potongan', 'discount'],
   stok: ['stok tersedia', 'stok', 'stock', 'quantity', 'qty'],
@@ -85,31 +90,56 @@ function mapHeader(headerRow) {
 }
 
 /**
+ * Cari baris header sebenarnya. File Shopee/TikTok sering punya beberapa baris
+ * metadata di atas (mis. "sales_info", petunjuk format) sebelum header asli.
+ * Baris header = baris pertama yang mengandung kolom SKU DAN kolom harga.
+ *
+ * @param {string[][]} rows
+ * @param {number} maxCari  batas baris yang diperiksa (default 10)
+ * @returns {number} indeks baris header, atau -1 bila tidak ditemukan
+ */
+function cariBarisHeader(rows, maxCari = 10) {
+  const list = Array.isArray(rows) ? rows : [];
+  const batas = Math.min(list.length, maxCari);
+  for (let i = 0; i < batas; i++) {
+    const map = mapHeader(list[i]);
+    if (map.skuMp !== undefined && map.hargaReal !== undefined) return i;
+  }
+  return -1;
+}
+
+/**
  * Parse baris spreadsheet menjadi kandidat listing.
  *
- * @param {string[][]} rows  baris mentah; baris pertama = header
+ * @param {string[][]} rows  baris mentah; header dideteksi otomatis (maks. 10 baris pertama)
  * @param {object} [opts]    { feePersen, feeNominal, feeLain } dari setelan toko
- * @returns {{ items:Array, dilewati:number, header:object, error?:string }}
+ * @returns {{ items:Array, dilewati:number, header:object, error?:string, barisHeader?:number }}
  */
 function parseProductRows(rows, opts = {}) {
   const list = Array.isArray(rows) ? rows : [];
   if (list.length < 2) return { items: [], dilewati: 0, header: {} };
 
-  const header = mapHeader(list[0]);
-  if (header.skuMp === undefined) return { items: [], dilewati: 0, header, error: 'Kolom SKU tidak ditemukan.' };
-  if (header.hargaReal === undefined) return { items: [], dilewati: 0, header, error: 'Kolom harga tidak ditemukan.' };
+  const idxHeader = cariBarisHeader(list);
+  if (idxHeader === -1) {
+    const coba = mapHeader(list[0]);
+    return { items: [], dilewati: 0, header: coba, error: 'Baris header (SKU + Harga) tidak ditemukan.' };
+  }
 
+  const header = mapHeader(list[idxHeader]);
   const items = [];
   let dilewati = 0;
   const seen = new Set();
 
-  for (let i = 1; i < list.length; i++) {
+  for (let i = idxHeader + 1; i < list.length; i++) {
     const row = list[i] || [];
     const skuMp = String(row[header.skuMp] ?? '').trim();
+    // Fallback: bila kolom SKU kosong, pakai SKU Induk (mis. baris induk pada file Shopee).
+    const skuIndukMp = header.skuIndukMp !== undefined ? String(row[header.skuIndukMp] ?? '').trim() : '';
+    const skuEfektif = skuMp || skuIndukMp;
     const hargaReal = toNumber(row[header.hargaReal]);
 
-    if (!skuMp || hargaReal <= 0) { dilewati++; continue; }
-    const key = skuMp.toUpperCase();
+    if (!skuEfektif || hargaReal <= 0) { dilewati++; continue; }
+    const key = skuEfektif.toUpperCase();
     if (seen.has(key)) { dilewati++; continue; } // baris ganda dalam satu file
     seen.add(key);
 
@@ -117,7 +147,8 @@ function parseProductRows(rows, opts = {}) {
     const adaStatus = String(statusRaw ?? '').trim() !== '';
 
     items.push({
-      skuMp,
+      skuMp: skuEfektif,
+      skuIndukMp: skuIndukMp && skuIndukMp.toUpperCase() !== key ? skuIndukMp : '',
       namaMp: header.namaMp !== undefined ? String(row[header.namaMp] ?? '').trim() : '',
       hargaReal,
       diskon: header.diskon !== undefined ? toNumber(row[header.diskon]) : 0,
@@ -131,15 +162,15 @@ function parseProductRows(rows, opts = {}) {
     });
   }
 
-  return { items, dilewati, header };
+  return { items, dilewati, header, barisHeader: idxHeader + 1 };
 }
 
 /**
  * Cocokkan kandidat listing ke master SKU.
- * Urutan: SKU persis (case-insensitive) -> Kode Supplier Varian.
+ * Urutan: SKU persis -> Kode Supplier Varian -> SKU Induk (relasi varian).
  *
  * @param {Array} items     hasil parseProductRows
- * @param {Array} masters   [{ id, sku, kodeSupplierVarian }]
+ * @param {Array} masters   [{ id, sku, kodeSupplierVarian, parentSku }]
  * @returns {{ cocok:Array, tidakCocok:Array }}
  */
 function cocokkanSku(items, masters) {
@@ -155,9 +186,20 @@ function cocokkanSku(items, masters) {
 
   for (const item of Array.isArray(items) ? items : []) {
     const key = String(item.skuMp || '').trim().toUpperCase();
-    const master = bySku.get(key) || byVarian.get(key);
+    const indukKey = String(item.skuIndukMp || '').trim().toUpperCase();
+
+    let master = bySku.get(key) || byVarian.get(key);
+    let via = bySku.has(key) ? 'sku' : (byVarian.has(key) ? 'kode-varian' : '');
+
+    // Fallback: SKU marketplace tidak ada di master, tapi punya SKU Induk
+    // yang ada di master -> catat sebagai listing varian dari induk tersebut.
+    if (!master && indukKey) {
+      master = bySku.get(indukKey) || byVarian.get(indukKey);
+      if (master) via = 'sku-induk';
+    }
+
     if (master) {
-      cocok.push({ ...item, skuId: master.id, skuMaster: master.sku, via: bySku.has(key) ? 'sku' : 'kode-varian' });
+      cocok.push({ ...item, skuId: master.id, skuMaster: master.sku, via });
     } else {
       tidakCocok.push(item);
     }
@@ -166,5 +208,5 @@ function cocokkanSku(items, masters) {
   return { cocok, tidakCocok };
 }
 
-module.exports = { parseProductRows, cocokkanSku, mapHeader, toNumber, isTrueStatus };
+module.exports = { parseProductRows, cocokkanSku, mapHeader, cariBarisHeader, toNumber, isTrueStatus };
 
