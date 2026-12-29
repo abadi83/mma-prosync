@@ -10,5 +10,9 @@ logs/
 .DS_Store
 *.tsbuildinfo
 
+# Marker runtime sinkronisasi changelog (dibuat otomatis di VPS saat deploy)
+.changelog-marker
+.changelog-markdown-marker
+
 
 data/

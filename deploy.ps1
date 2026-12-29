@@ -1,6 +1,14 @@
 # ================================================================
 # MMA ProSync - Deploy 1-klik ke VPS (erp-mma.tech)
 # Cara pakai:  .\deploy.ps1 "pesan commit (opsional)"
+#
+# Alur changelog otomatis (setelah deploy):
+#   1. scripts/sync-changelog-from-git.js    -> catat commit baru ke app_update_history
+#   2. scripts/sync-changelog-from-markdown.js -> catat entri dari CHANGELOG.md / docs/*.md
+#   3. scripts/sync-changelog-to-markdown.js -> (manual) regenerate CHANGELOG.md dari DB
+#
+# Penting: changelog diisi dari COMMIT, bukan dari file yang belum di-commit.
+# Selalu deploy lewat skrip ini agar setiap perubahan tercatat di History Aplikasi.
 # ================================================================
 
 param(
@@ -50,6 +58,10 @@ $remoteCmd = "set -e; cd $VPS_PATH; git pull origin main; npm install --no-audit
 
 # Catat changelog otomatis dari commit baru (selalu, tanpa perlu flag manual)
 $remoteCmd += "; set -a; . ./.env.local; set +a; node scripts/sync-changelog-from-git.js"
+
+# Catat changelog dari file Markdown (CHANGELOG.md / docs/*.md) — idempoten.
+# Non-fatal: bila gagal, deploy tetap dianggap sukses (entri bisa disusulkan nanti).
+$remoteCmd += "; node scripts/sync-changelog-from-markdown.js --apply || echo 'PERINGATAN: sinkron changelog Markdown gagal (deploy tetap lanjut)'"
 
 # Catat changelog tambahan manual bila diminta (opsional)
 if ($Changelog) {
