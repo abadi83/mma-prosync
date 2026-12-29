@@ -44,6 +44,7 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
   const [err, setErr] = useState('');
   const [infoFile, setInfoFile] = useState<string[]>([]);
   const [sedangBaca, setSedangBaca] = useState(false);
+  const [jejak, setJejak] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   /**
@@ -51,7 +52,9 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
    * Semua baris digabung; header hanya diambil dari file pertama.
    */
   const bacaBanyakFile = async (files: File[]) => {
-    setErr(''); setHasil(null); setRows(null); setInfoFile([]);
+    // Diagnostik: semua langkah dicatat agar terlihat bila berhenti di tengah.
+    const jejak: string[] = [];
+    setErr(''); setHasil(null); setRows(null); setInfoFile([]); setJejak([]);
     setFileName(files.map(f => f.name).join(', ').slice(0, 250));
     setSedangBaca(true);
     const semua: string[][] = [];
@@ -59,41 +62,62 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
     let headerDipakai = false;
 
     try {
+      jejak.push(`Mulai: ${files.length} file diterima`);
+      setJejak([...jejak]);
+
       for (const file of files) {
+        const namaPendek = file.name.slice(-20);
         try {
+          jejak.push(`${namaPendek}: ukuran ${Math.round(file.size / 1024)} KB`);
+          setJejak([...jejak]);
+
           const buf = await file.arrayBuffer();
+          jejak.push(`${namaPendek}: arrayBuffer ${buf.byteLength} byte`);
+          setJejak([...jejak]);
+
           const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
+          jejak.push(`${namaPendek}: sheet = ${wb.SheetNames.join('|') || '(kosong)'}`);
+          setJejak([...jejak]);
+
           const sheet = wb.Sheets[wb.SheetNames[0]];
           if (!sheet) { info.push(`${file.name}: sheet kosong`); continue; }
           const raw = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1 });
           const matrix = raw.map(r => (Array.isArray(r) ? r : []).map(c => String(c ?? '')));
-          // Hitung baris yang benar-benar berisi data (bukan cuma header).
           const barisData = matrix.filter(r => r.some(c => String(c).trim() !== '')).length;
+          jejak.push(`${namaPendek}: ${matrix.length} baris mentah, ${barisData} berisi data`);
+          setJejak([...jejak]);
+
           if (barisData < 2) { info.push(`${file.name}: kosong (${barisData} baris)`); continue; }
 
           if (!headerDipakai) {
-            semua.push(...matrix);          // file pertama membawa header
+            semua.push(...matrix);
             headerDipakai = true;
           } else {
-            semua.push(...matrix.slice(1)); // file berikutnya hanya baris data
+            semua.push(...matrix.slice(1));
           }
           info.push(`${file.name}: ${barisData - 1} baris`);
         } catch (e: any) {
-          info.push(`${file.name}: GAGAL — ${e?.message || 'tidak bisa dibaca'}`);
+          info.push(`${file.name}: GAGAL — ${e?.message || e}`);
+          jejak.push(`${namaPendek}: ERROR ${e?.message || e}`);
+          setJejak([...jejak]);
         }
       }
 
       setInfoFile(info);
+      jejak.push(`Selesai: ${info.length} file diproses, ${Math.max(0, semua.length - 1)} baris data terkumpul`);
+      setJejak([...jejak]);
+
       if (semua.length < 2) {
-        setErr(`Tidak ada baris data terbaca dari ${files.length} file. Periksa apakah file berisi produk (bukan hanya header).`);
+        setErr(`Tidak ada baris data terbaca dari ${files.length} file. Lihat jejak di bawah.`);
         return;
       }
       setRows(semua);
     } catch (e: any) {
-      setErr(`Gagal membaca file: ${e?.message || 'error tidak dikenal'}`);
+      setErr(`Gagal membaca file: ${e?.message || e}`);
+      jejak.push(`FATAL: ${e?.message || e}`);
+      setJejak([...jejak]);
     } finally {
       setSedangBaca(false);
-      // Biarkan nama file tetap tampil; reset hanya saat user ganti file berikutnya.
     }
   };
 
@@ -161,6 +185,17 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
 
       {sedangBaca && (
         <p className="mt-2 rounded-lg bg-sky-50 px-2 py-1.5 text-[11px] font-semibold text-sky-700">⏳ Membaca file…</p>
+      )}
+
+      {jejak.length > 0 && (
+        <details open className="mt-2 rounded-lg border border-sky-200 bg-sky-50/50 px-2 py-1.5">
+          <summary className="cursor-pointer text-[10px] font-bold text-sky-700">
+            🔍 Jejak baca file ({jejak.length} langkah)
+          </summary>
+          <div className="mt-1 max-h-40 overflow-y-auto font-mono text-[9px] leading-relaxed text-slate-600">
+            {jejak.map((j, i) => <p key={i}>{i + 1}. {j}</p>)}
+          </div>
+        </details>
       )}
 
       {infoFile.length > 0 && (
