@@ -29,8 +29,9 @@ const fmtTanggal = (iso: string) => {
  */
 export function SkuHppAlertPanel() {
   const [items, setItems] = useState<Alert[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);   // mulai true agar tidak return null saat render pertama
   const [err, setErr] = useState('');
+  const [dimuat, setDimuat] = useState(false);    // sudah pernah selesai memuat?
   const [buka, setBuka] = useState(false);
   const [pilih, setPilih] = useState<Set<string>>(new Set());
   const [proses, setProses] = useState(false);
@@ -47,6 +48,7 @@ export function SkuHppAlertPanel() {
       setItems([]);
     } finally {
       setLoading(false);
+      setDimuat(true);
     }
   }, []);
 
@@ -80,7 +82,8 @@ export function SkuHppAlertPanel() {
   const naik = items.filter(i => i.arah === 'naik').length;
   const turun = items.filter(i => i.arah === 'turun').length;
 
-  if (items.length === 0 && !loading && !err) return null;
+  // Sembunyikan hanya setelah pemuatan selesai dan memang tidak ada data & error.
+  if (dimuat && items.length === 0 && !err) return null;
 
   return (
     <div className="mb-4 rounded-2xl border border-sky-300 bg-sky-50/60 p-3">

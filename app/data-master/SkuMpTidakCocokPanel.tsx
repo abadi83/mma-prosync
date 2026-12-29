@@ -28,8 +28,9 @@ const fmtTanggal = (iso: string) => {
  */
 export function SkuMpTidakCocokPanel() {
   const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  const [dimuat, setDimuat] = useState(false);
   const [cari, setCari] = useState('');
   const [buka, setBuka] = useState(false);
 
@@ -45,6 +46,7 @@ export function SkuMpTidakCocokPanel() {
       setItems([]);
     } finally {
       setLoading(false);
+      setDimuat(true);
     }
   }, []);
 
@@ -133,7 +135,7 @@ export function SkuMpTidakCocokPanel() {
     return acc;
   }, {});
 
-  if (items.length === 0 && !loading && !err) return null;
+  if (dimuat && items.length === 0 && !err) return null;
 
   return (
     <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50/60 p-3">
