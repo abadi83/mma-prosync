@@ -135,8 +135,11 @@ export async function upsertListing(data: UpsertListingInput, tokoId?: string): 
     [
       tokoId || DEFAULT_TOKO, data.skuId, data.tokoMpId,
       data.skuMp || '', data.skuIndukMp || '', data.namaMp || '', data.urlProduk || '',
-      data.hargaReal, hit.hargaSetelahDiskon, hit.feePersen, hit.feeNominal,
-      hit.hpp, hit.laba, hit.marginPersen,
+      // fee_persen = total persen (marketplace + biaya lain)
+      // fee_nominal = TOTAL fee rupiah (potongan persen + biaya tetap) — kompatibel data lama
+      // hpp_snapshot = HPP EFEKTIF (sudah termasuk pajak) supaya laba konsisten
+      data.hargaReal, hit.hargaSetelahDiskon, hit.feePersen, hit.feeTotal,
+      hit.hppEfektif, hit.laba, hit.marginPersen,
       data.tayang !== false, data.sumber || 'upload',
     ]
   );

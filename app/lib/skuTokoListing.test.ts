@@ -193,4 +193,51 @@ describe('hitungListing — pajak menaikkan HPP efektif', () => {
   });
 });
 
+
+describe('BARU: fee dipisah — potongan persen vs biaya tetap', () => {
+  it('memisahkan potongan persen dan biaya tetap (kasus Rp 2.503)', () => {
+    // Potongan 30% dari 4.176 = 1.253 ; + biaya tetap 1.250 = 2.503
+    const r = hitungListing({ hargaReal: 4176, feePersen: 30, feeNominal: 1250 });
+    expect(r.feePotonganPersen).toBe(1253);
+    expect(r.feeTetap).toBe(1250);
+    expect(r.feeTotal).toBe(2503);
+    expect(r.feeTotal).toBe(r.feePotonganPersen + r.feeTetap);
+  });
+
+  it('feeTotal sama dengan feeNominal (kompatibilitas data lama)', () => {
+    const r = hitungListing({ hargaReal: 9286, feePersen: 30, feeNominal: 1250 });
+    expect(r.feeNominal).toBe(r.feeTotal);
+    expect(r.feePotonganPersen).toBe(2786); // 9.286 x 30%
+    expect(r.feeTotal).toBe(4036);
+  });
+
+  it('biaya tetap saja tanpa persen', () => {
+    const r = hitungListing({ hargaReal: 10000, feePersen: 0, feeNominal: 1250 });
+    expect(r.feePotonganPersen).toBe(0);
+    expect(r.feeTetap).toBe(1250);
+    expect(r.feeTotal).toBe(1250);
+    expect(r.diterima).toBe(8750);
+  });
+
+  it('potongan persen saja tanpa biaya tetap', () => {
+    const r = hitungListing({ hargaReal: 10000, feePersen: 10, feeNominal: 0 });
+    expect(r.feePotonganPersen).toBe(1000);
+    expect(r.feeTetap).toBe(0);
+    expect(r.feeTotal).toBe(1000);
+  });
+
+  it('pajak menaikkan HPP efektif sehingga laba turun (kasus pajak 1%)', () => {
+    const tanpaPajak = hitungListing({ hargaReal: 9286, feePersen: 30, feeNominal: 1250, hpp: 3333 });
+    const denganPajak = hitungListing({ hargaReal: 9286, feePersen: 30, feeNominal: 1250, hpp: 3333, pajakPersen: 1 });
+    expect(denganPajak.hppEfektif).toBe(3366); // 3.333 x 1.01
+    expect(denganPajak.laba).toBeLessThan(tanpaPajak.laba!);
+  });
+
+  it('mendeteksi rugi: harga 35.000, fee 30%, HPP 29.000', () => {
+    const r = hitungListing({ hargaReal: 35000, feePersen: 30, feeNominal: 1250, hpp: 29000, pajakPersen: 1 });
+    expect(r.laba).toBeLessThan(0);
+    expect(r.marginPersen).toBeLessThan(0);
+  });
+});
+
 });

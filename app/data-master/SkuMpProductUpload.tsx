@@ -24,6 +24,8 @@ interface Hasil {
   dilewatiVarian: number;
   barisHeader?: number;
   viaInduk: number;
+  rugi: Array<{ skuMp: string; namaMp: string; hargaReal: number; laba: number }>;
+  tanpaHpp: number;
   detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
   pesan: string[];
 }
@@ -170,6 +172,31 @@ function HasilImport({ hasil }: { hasil: Hasil }) {
       </div>
       {hasil.barisHeader && (
         <p className="mt-1 text-[10px] text-slate-400">Header terdeteksi di baris {hasil.barisHeader}.</p>
+      )}
+
+      {hasil.rugi.length > 0 && (
+        <div className="mt-2 rounded-lg border border-red-300 bg-red-50 p-2">
+          <p className="text-[11px] font-bold text-red-700">
+            ⚠️ {hasil.rugi.length} SKU RUGI di {hasil.marketplace} — harga tayang di bawah biaya
+          </p>
+          <div className="mt-1 max-h-32 overflow-y-auto rounded bg-white p-1.5">
+            {hasil.rugi.map((d, i) => (
+              <div key={i} className="flex items-center justify-between gap-2 border-b border-slate-100 py-0.5 text-[10px] last:border-0">
+                <span className="font-mono text-slate-700">{d.skuMp}</span>
+                <span className="flex-1 truncate text-slate-400">{d.namaMp || '-'}</span>
+                <span className="text-slate-500">{rupiah(d.hargaReal)}</span>
+                <span className="font-bold text-red-600">{rupiah(d.laba)}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-1 text-[10px] text-red-600">Naikkan harga tayang atau periksa HPP SKU tersebut.</p>
+        </div>
+      )}
+
+      {hasil.tanpaHpp > 0 && (
+        <p className="mt-1 text-[10px] text-amber-600">
+          ⚠️ {hasil.tanpaHpp} SKU belum punya HPP — laba tidak bisa dihitung.
+        </p>
       )}
 
       {hasil.detailTidakCocok.length > 0 && (

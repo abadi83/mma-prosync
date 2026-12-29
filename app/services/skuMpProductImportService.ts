@@ -2,6 +2,7 @@ import { query } from '@/lib/db';
 import { getMarketplaceToko } from './marketplaceTokoService';
 import { upsertListing } from './skuTokoListingService';
 import { parseProductRows, cocokkanSku } from '@/app/lib/skuMpProductImport';
+import { hitungListing } from '@/app/lib/skuTokoListing';
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
 
@@ -19,6 +20,10 @@ export interface ImportResult {
   dilewatiVarian: number;
   barisHeader?: number;
   viaInduk: number;
+  /** SKU yang labanya minus (rugi) — maks 50, untuk peringatan. */
+  rugi: Array<{ skuMp: string; namaMp: string; hargaReal: number; laba: number }>;
+  /** SKU tanpa HPP — laba tidak bisa dihitung. */
+  tanpaHpp: number;
   detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
   pesan: string[];
 }
@@ -90,9 +95,31 @@ export async function importProdukMarketplace(
 
   let tersimpan = 0;
   let gagal = 0;
+  let tanpaHpp = 0;
+  const rugi: Array<{ skuMp: string; namaMp: string; hargaReal: number; laba: number }> = [];
   const pesan: string[] = [];
 
   for (const item of akanSimpan) {
+    const hppItem = hppById.get(item.skuId) || 0;
+    if (hppItem <= 0) tanpaHpp++;
+    // Hitung dulu (tanpa DB) untuk mendeteksi rugi sebelum disimpan.
+    const hitungAwal = hitungListing({
+      hargaReal: item.hargaReal,
+      diskon: item.diskon || 0,
+      feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
+      feeNominal: toko.feeNominal || 0,
+      hpp: hppItem,
+      targetMargin: toko.targetMargin || 0,
+      pajakPersen: toko.pajakPersen || 0,
+    });
+    if (typeof hitungAwal.laba === 'number' && hitungAwal.laba < 0 && rugi.length < 50) {
+      rugi.push({
+        skuMp: item.skuMp,
+        namaMp: item.namaMp || '',
+        hargaReal: item.hargaReal,
+        laba: Math.round(hitungAwal.laba),
+      });
+    }
     try {
       await upsertListing(
         {
@@ -135,6 +162,8 @@ export async function importProdukMarketplace(
     dilewatiVarian,
     barisHeader: parse.barisHeader,
     viaInduk: cocok.filter(c => c.via === 'sku-induk').length,
+    rugi,
+    tanpaHpp,
     detailTidakCocok: tidakCocok.slice(0, 50).map(i => ({ skuMp: i.skuMp, namaMp: i.namaMp, hargaReal: i.hargaReal })),
     pesan,
   };

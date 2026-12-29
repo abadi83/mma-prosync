@@ -157,8 +157,20 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                 })()}
                 <span className="text-slate-400">Fee MP</span>
                 <span className="col-span-2 text-slate-600">
-                  {l.feePersen}% • {rupiah(l.feeNominal)}
+                  {l.feePersen}%  •  total {rupiah(l.feeNominal)}
                 </span>
+                {(() => {
+                  const u = usulan(l);
+                  if (!u) return null;
+                  return (
+                    <>
+                      <span className="text-slate-400"></span>
+                      <span className="col-span-2 text-[9px] leading-relaxed text-slate-400">
+                        potongan {l.feePersen}% = {rupiah(u.feePotonganPersen)} + biaya tetap {rupiah(u.feeTetap)}
+                      </span>
+                    </>
+                  );
+                })()}
                 <span className="text-slate-400">Laba</span>
                 <span className={`col-span-2 font-bold ${l.laba === null ? 'text-slate-400' : l.laba >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
                   {l.laba === null ? 'HPP belum ada' : `${rupiah(l.laba)}${l.marginPersen !== null ? ` • margin ${l.marginPersen.toFixed(1)}%` : ''}`}

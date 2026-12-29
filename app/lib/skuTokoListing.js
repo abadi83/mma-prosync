@@ -18,7 +18,7 @@
  * @param {number} [input.hpp]         HPP/modal per unit (Rp)
  * @param {number} [input.targetMargin] target margin penjualan (%) untuk harga usulan
  * @param {number} [input.pajakPersen] pajak penjualan (%) — menaikkan HPP efektif
- * @returns {{ hargaSetelahDiskon:number, diterima:number, feeNominal:number, feePersen:number, hpp:number, hppEfektif:number, pajakPersen:number, laba:number|null, marginPersen:number|null, markupPersen:number|null, targetMargin:number, hargaUsulan:number|null, selisih:number|null, adaHarga:boolean, valid:boolean, alasan:string[] }}
+ * @returns {{ hargaSetelahDiskon:number, diterima:number, feeNominal:number, feePotonganPersen:number, feeTetap:number, feeTotal:number, feePersen:number, hpp:number, hppEfektif:number, pajakPersen:number, laba:number|null, marginPersen:number|null, markupPersen:number|null, targetMargin:number, hargaUsulan:number|null, selisih:number|null, adaHarga:boolean, valid:boolean, alasan:string[] }}
  */
 function hitungListing(input) {
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -41,10 +41,15 @@ function hitungListing(input) {
   if (pajakPersen < 0 || pajakPersen >= 100) alasan.push('Pajak harus 0 sampai kurang dari 100.');
 
   const hargaSetelahDiskon = Math.max(0, hargaReal - diskon);
-  // Fee nominal kita: persen potongan MP + biaya lain, ditambah biaya tetap.
+  // Fee = potongan persen (dari harga) + biaya tetap.
+  // Dipisah jelas supaya UI tidak menampilkan "30% • Rp 2.503" yang menyesatkan.
   const totalPersen = feePersen + feeLain;
-  const potongan = hargaSetelahDiskon * totalPersen / 100;
-  const feeTotal = potongan + feeNominal;
+  /** Potongan berbasis persen (Rp). */
+  const feePotonganPersen = Math.round(hargaSetelahDiskon * totalPersen / 100);
+  /** Biaya tetap dari setelan toko (Rp). */
+  const feeTetap = feeNominal;
+  /** Total fee yang dipotong marketplace (Rp) = potongan persen + biaya tetap. */
+  const feeTotal = feePotonganPersen + feeTetap;
   const diterima = hargaSetelahDiskon - feeTotal;
 
   const valid = alasan.length === 0 && hargaReal > 0;
@@ -75,6 +80,9 @@ function hitungListing(input) {
     hargaSetelahDiskon,
     diterima,
     feeNominal: feeTotal,
+    feePotonganPersen,
+    feeTetap,
+    feeTotal,
     feePersen: totalPersen,
     hpp,
     hppEfektif,
