@@ -28,6 +28,7 @@ interface Hasil {
   rugi: Array<{ skuMp: string; namaMp: string; hargaReal: number; laba: number }>;
   tanpaHpp: number;
   tersimpanTidakCocok: number;
+  ditandaiHilang: number;
   detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
   pesan: string[];
 }
@@ -286,6 +287,12 @@ function HasilImport({ hasil }: { hasil: Hasil }) {
           <>
             <span className="text-slate-500">Varian dilewati</span>
             <span className="font-semibold text-amber-600">{hasil.dilewatiVarian}</span>
+          </>
+        )}
+        {hasil.ditandaiHilang > 0 && (
+          <>
+            <span className="text-slate-500">Jadi tidak tayang</span>
+            <span className="font-semibold text-slate-700">{hasil.ditandaiHilang}</span>
           </>
         )}
       </div>

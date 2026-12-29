@@ -1,6 +1,6 @@
 import { query } from '@/lib/db';
 import { getMarketplaceToko } from './marketplaceTokoService';
-import { upsertListing } from './skuTokoListingService';
+import { upsertListing, tandaiHilang } from './skuTokoListingService';
 import { parseProductRows, cocokkanSku } from '@/app/lib/skuMpProductImport';
 import { hitungListing } from '@/app/lib/skuTokoListing';
 import { simpanTidakCocok, hapusSudahCocok } from './skuMpTidakCocokService';
@@ -28,6 +28,8 @@ export interface ImportResult {
   tanpaHpp: number;
   /** Jumlah SKU tidak cocok yang disimpan ke daftar tindak lanjut. */
   tersimpanTidakCocok: number;
+  /** Jumlah listing lama yang ditandai tidak tayang (tidak ada di file terbaru). */
+  ditandaiHilang: number;
   detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
   pesan: string[];
 }
@@ -179,6 +181,16 @@ export async function importProdukMarketplace(
     pesan.push(`Gagal menyimpan daftar SKU tidak cocok: ${err?.message || err}`);
   }
 
+  // Tandai listing lama yang TIDAK muncul di file ini sebagai tidak tayang.
+  // Produk nonaktif di marketplace tidak selalu ada di file export, jadi tanpa
+  // langkah ini statusnya akan tertinggal "tayang" selamanya.
+  let ditandaiHilang = 0;
+  try {
+    ditandaiHilang = await tandaiHilang(parse.items.map(i => i.skuMp), tokoMpId, owner);
+  } catch (err: any) {
+    pesan.push(`Gagal menandai produk hilang: ${err?.message || err}`);
+  }
+
   const hasil: ImportResult = {
     tokoMpId,
     tokoNama: toko.nama,
@@ -196,6 +208,7 @@ export async function importProdukMarketplace(
     rugi,
     tanpaHpp,
     tersimpanTidakCocok,
+    ditandaiHilang,
     detailTidakCocok: tidakCocok.slice(0, 50).map(i => ({ skuMp: i.skuMp, namaMp: i.namaMp, hargaReal: i.hargaReal })),
     pesan,
   };

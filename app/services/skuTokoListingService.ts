@@ -238,6 +238,73 @@ export async function hitungUlangListing(tokoMpId?: string, tokoOwnerId?: string
   return diperbarui;
 }
 
+/**
+ * Tandai listing lama yang TIDAK muncul di file upload terbaru sebagai tidak tayang.
+ *
+ * Kasus nyata: file export TikTok "non aktif" kosong (tidak memuat produk),
+ * dan file "aktif" hanya memuat produk yang aktif. Tanpa langkah ini, produk
+ * nonaktif akan tetap tercatat "tayang" selamanya karena tidak pernah disebut
+ * di file mana pun.
+ *
+ * Aturan aman:
+ *  - Hanya menyentuh listing milik toko marketplace yang di-upload.
+ *  - Listing yang stok terakhirnya > 0 tetap disimpan (tidak dihapus), hanya
+ *    `tayang` diubah menjadi false + `terakhir_sync` diperbarui.
+ *  - Bila daftar SKU yang di-upload kosong, tidak ada yang ditandai (mencegah
+ *    seluruh listing mati gara-gara file kosong).
+ *
+ * @param skuMpYangAda  daftar SKU marketplace yang muncul di file
+ * @returns jumlah listing yang ditandai tidak tayang
+ */
+export async function tandaiHilang(
+  skuMpYangAda: string[],
+  tokoMpId: string,
+  tokoOwnerId?: string
+): Promise<number> {
+  const owner = tokoOwnerId || DEFAULT_TOKO;
+  const ada = (Array.isArray(skuMpYangAda) ? skuMpYangAda : [])
+    .map(s => String(s || '').trim().toUpperCase())
+    .filter(Boolean);
+
+  // File kosong: jangan tandai apa pun.
+  if (ada.length === 0) return 0;
+
+  // PERHATIAN: `x <> ALL('{}')` bernilai TRUE di PostgreSQL, sehingga array kosong
+  // akan menandai SEMUA listing. Tambahkan syarat panjang array agar aman.
+  const { rowCount } = await query(
+    `UPDATE sku_toko_listing
+        SET tayang = FALSE, updated_at = NOW()
+      WHERE toko_id = $1
+        AND toko_mp_id = $2
+        AND tayang = TRUE
+        AND array_length($3::text[], 1) > 0
+        AND UPPER(COALESCE(sku_mp, '')) <> ALL($3::text[])`,
+    [owner, tokoMpId, ada]
+  );
+  return rowCount || 0;
+}
+
+/** Daftar listing yang ditandai tidak tayang karena tidak ada di file terakhir (maks 100). */
+export async function getHilang(tokoMpId: string, tokoOwnerId?: string): Promise<Array<{
+  id: string; skuMp: string; namaMp: string; hargaReal: number | null; laba: number | null;
+}>> {
+  const { rows } = await query(
+    `SELECT id, sku_mp, nama_mp, harga_real, laba
+       FROM sku_toko_listing
+      WHERE toko_id = $1 AND toko_mp_id = $2 AND tayang = FALSE
+      ORDER BY updated_at DESC
+      LIMIT 100`,
+    [tokoOwnerId || DEFAULT_TOKO, tokoMpId]
+  );
+  return rows.map(r => ({
+    id: r.id,
+    skuMp: r.sku_mp || '',
+    namaMp: r.nama_mp || '',
+    hargaReal: r.harga_real === null ? null : Number(r.harga_real),
+    laba: r.laba === null ? null : Number(r.laba),
+  }));
+}
+
 /** Hapus satu listing (mis. SKU tidak lagi tayang di toko itu). */
 export async function deleteListing(id: string, tokoId?: string): Promise<boolean> {
   const { rowCount } = await query(
