@@ -289,4 +289,56 @@ describe('BARU: biaya operasional dipotong dari nilai jual', () => {
   });
 });
 
+
+describe('BUGFIX: targetTercapai berbasis margin, bukan selisih harga', () => {
+  it('margin melebihi target → tercapai walau selisih harga negatif (efek Math.ceil)', () => {
+    // HPP 5.000, fee 10%, target 40% -> harga usulan 10.000 (tepat)
+    // harga real 9.999 -> selisih -1, tapi margin tetap > 40%
+    const r = hitungListing({ hargaReal: 9999, feePersen: 10, hpp: 5000, targetMargin: 40 });
+    expect(r.targetTercapai).toBe(true);
+    expect(r.selisih).toBe(-1);
+  });
+
+  it('margin jauh di atas target → tercapai', () => {
+    const r = hitungListing({ hargaReal: 16000, feePersen: 10, hpp: 5000, targetMargin: 40 });
+    expect(r.marginAktual!).toBeGreaterThan(40);
+    expect(r.targetTercapai).toBe(true);
+  });
+
+  it('margin di bawah target → TIDAK tercapai', () => {
+    const r = hitungListing({ hargaReal: 9000, feePersen: 10, hpp: 5000, targetMargin: 40 });
+    expect(r.marginAktual!).toBeLessThan(40);
+    expect(r.targetTercapai).toBe(false);
+  });
+
+  it('toleransi Rp 1 menyerap pembulatan Math.ceil', () => {
+    // selisih -1 masih dianggap tercapai bila margin sudah >= target
+    const a = hitungListing({ hargaReal: 10000, feePersen: 10, hpp: 5000, targetMargin: 40 });
+    const b = hitungListing({ hargaReal: 9999, feePersen: 10, hpp: 5000, targetMargin: 40 });
+    expect(a.targetTercapai).toBe(true);
+    expect(b.targetTercapai).toBe(true);
+  });
+
+  it('selisih -100 (jauh) tetap tidak tercapai bila margin kurang', () => {
+    const r = hitungListing({ hargaReal: 9000, feePersen: 10, hpp: 5000, targetMargin: 40 });
+    expect(r.selisih).toBe(-1000);
+    expect(r.targetTercapai).toBe(false);
+  });
+
+  it('tanpa target margin → targetTercapai false', () => {
+    const r = hitungListing({ hargaReal: 16000, feePersen: 10, hpp: 5000 });
+    expect(r.targetTercapai).toBe(false);
+  });
+
+  it('adaHarga tetap sama dengan targetTercapai (kompatibilitas)', () => {
+    const r = hitungListing({ hargaReal: 16000, feePersen: 10, hpp: 5000, targetMargin: 40 });
+    expect(r.adaHarga).toBe(r.targetTercapai);
+  });
+
+  it('marginAktual sama dengan marginPersen', () => {
+    const r = hitungListing({ hargaReal: 16000, feePersen: 10, hpp: 5000, targetMargin: 40 });
+    expect(r.marginAktual).toBe(r.marginPersen);
+  });
+});
+
 });

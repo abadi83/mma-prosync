@@ -19,7 +19,7 @@
  * @param {number} [input.targetMargin] target margin penjualan (%) untuk harga usulan
  * @param {number} [input.pajakPersen] pajak penjualan (%) — menaikkan HPP efektif
  * @param {number} [input.operasionalPersen] biaya operasional (%) — dipotong dari nilai jual
- * @returns {{ hargaSetelahDiskon:number, diterima:number, feeNominal:number, feePotonganPersen:number, feeTetap:number, feeTotal:number, feePersen:number, hpp:number, hppEfektif:number, pajakPersen:number, operasionalPersen:number, biayaOperasional:number, laba:number|null, marginPersen:number|null, markupPersen:number|null, targetMargin:number, hargaUsulan:number|null, selisih:number|null, adaHarga:boolean, valid:boolean, alasan:string[] }}
+ * @returns {{ hargaSetelahDiskon:number, diterima:number, feeNominal:number, feePotonganPersen:number, feeTetap:number, feeTotal:number, feePersen:number, hpp:number, hppEfektif:number, pajakPersen:number, operasionalPersen:number, biayaOperasional:number, laba:number|null, marginPersen:number|null, marginAktual:number|null, markupPersen:number|null, targetMargin:number, hargaUsulan:number|null, selisih:number|null, targetTercapai:boolean, adaHarga:boolean, valid:boolean, alasan:string[] }}
  */
 function hitungListing(input) {
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -82,6 +82,18 @@ function hitungListing(input) {
     }
   }
 
+  // Margin aktual (sudah memperhitungkan fee + operasional).
+  const marginAktual = adaHpp && diterima > 0 ? (laba / diterima) * 100 : null;
+
+  // ── Penentu "target tercapai" ──
+  // Acuan UTAMA adalah margin aktual vs target, BUKAN selisih harga.
+  // Selisih harga hanya pembanding; Math.ceil bisa membuatnya −Rp1 walau margin
+  // sudah lewat target. Toleransi 1 rupiah menyerap efek pembulatan itu.
+  let targetTercapai = false;
+  if (adaHpp && targetMargin > 0 && marginAktual !== null) {
+    targetTercapai = marginAktual >= targetMargin || (selisih !== null && selisih >= -1);
+  }
+
   return {
     hargaSetelahDiskon,
     diterima,
@@ -96,13 +108,16 @@ function hitungListing(input) {
     operasionalPersen,
     biayaOperasional,
     laba,
-    marginPersen: adaHpp && diterima > 0 ? (laba / diterima) * 100 : null,
+    marginPersen: marginAktual,
     markupPersen: adaHpp && hppEfektif > 0 ? (laba / hppEfektif) * 100 : null,
     targetMargin,
     hargaUsulan,
     selisih,
-    /** true bila harga tayang sudah >= harga usulan (margin terpenuhi). */
-    adaHarga: hargaUsulan !== null && selisih !== null ? selisih >= 0 : false,
+    marginAktual,
+    /** true bila margin aktual sudah mencapai target (acuan utama). */
+    targetTercapai,
+    /** Kompatibilitas: sama dengan targetTercapai. */
+    adaHarga: targetTercapai,
     valid,
     alasan: [...new Set(alasan)],
   };

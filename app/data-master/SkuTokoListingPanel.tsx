@@ -137,7 +137,9 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                 {(() => {
                   const u = usulan(l);
                   if (!u || u.hargaUsulan === null) return null;
-                  const kurang = u.selisih !== null && u.selisih < 0;
+                  // Acuan: margin aktual vs target (bukan selisih harga).
+                  const kurang = !u.targetTercapai;
+                  const selisihTampil = u.selisih !== null ? Math.abs(u.selisih) : 0;
                   return (
                     <>
                       <span className="text-slate-400">Harga usulan</span>
@@ -146,11 +148,12 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                         <span className="text-[9px] font-normal text-slate-400">(target {u.targetMargin}%)</span>
                         {kurang ? (
                           <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-bold text-red-600">
-                            ⚠ kurang {rupiah(Math.abs(u.selisih!))}
+                            ⚠ kurang {rupiah(selisihTampil)}
+                            {u.marginAktual !== null && ` • margin ${u.marginAktual.toFixed(1)}%`}
                           </span>
                         ) : (
                           <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
-                            ✓ margin tercapai
+                            ✓ target tercapai{u.marginAktual !== null && ` (${u.marginAktual.toFixed(1)}%)`}
                           </span>
                         )}
                       </span>
@@ -175,8 +178,19 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                   );
                 })()}
                 <span className="text-slate-400">Laba</span>
-                <span className={`col-span-2 font-bold ${l.laba === null ? 'text-slate-400' : l.laba >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                  {l.laba === null ? 'HPP belum ada' : `${rupiah(l.laba)}${l.marginPersen !== null ? ` • margin ${l.marginPersen.toFixed(1)}%` : ''}`}
+                <span className={`col-span-2 font-bold ${(() => {
+                  const u = usulan(l);
+                  const laba = u ? u.laba : l.laba;
+                  return laba === null ? 'text-slate-400' : laba >= 0 ? 'text-emerald-600' : 'text-red-600';
+                })()}`}>
+                  {(() => {
+                    // Pakai hasil hitung LIVE agar konsisten dengan harga usulan.
+                    const u = usulan(l);
+                    const laba = u ? u.laba : l.laba;
+                    const margin = u ? u.marginAktual : l.marginPersen;
+                    if (laba === null) return 'HPP belum ada';
+                    return `${rupiah(laba)}${margin !== null ? ` • margin ${margin.toFixed(1)}%` : ''}`;
+                  })()}
                 </span>
                 {(() => {
                   const u = usulan(l);
