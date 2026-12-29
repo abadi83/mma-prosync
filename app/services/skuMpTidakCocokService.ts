@@ -108,7 +108,7 @@ export async function getTidakCocok(tokoId?: string, tokoMpId?: string): Promise
                JOIN marketplace_toko k ON k.id = t.toko_mp_id
               WHERE t.toko_id = $1`;
   if (tokoMpId) { params.push(tokoMpId); sql += ' AND t.toko_mp_id = $2'; }
-  sql += ' ORDER BY t.marketplace, k.nama, t.sku_mp';
+  sql += ' ORDER BY k.marketplace, k.nama, t.sku_mp';
   const { rows } = await query(sql, params);
   return rows.map(mapRow);
 }
