@@ -10,6 +10,7 @@ import { useSkus, type SkuItem } from '@/app/context/SkuContext';
 import { deteksiParentSku, resolveSkuStok } from '@/app/lib/skuParent';
 import { hitungHargaWeb, hitungHargaReseller, type HargaKanalSettings } from '@/app/lib/hargaKanal';
 import { ModalConfirm } from './modals';
+import { SkuTokoListingPanel } from './SkuTokoListingPanel';
 import SkuTableScroll from './SkuTableScroll';
 
 /* ── helper: ekstrak marketplace dari status upload ── */
@@ -107,7 +108,7 @@ export function SkuTab() {
   const [editId, setEditId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [tokoList, setTokoList] = useState<{ id: string; nama: string; marketplace: string }[]>([]);
+  const [tokoList, setTokoList] = useState<{ id: string; nama: string; marketplace: string; persenFee?: number; feeLain?: number; feeNominal?: number; targetMargin?: number }[]>([]);
   useEffect(() => {
     fetch('/api/marketplace-toko').then(r => r.ok ? r.json() : []).then(d => setTokoList(Array.isArray(d) ? d : [])).catch(() => {});
   }, []);
@@ -181,6 +182,10 @@ export function SkuTab() {
   const [calc, setCalc] = useState({ potonganMarketplace: '', biayaTetap: '1250', ekspetasiKeuntungan: '', diskon: '' });
   const [showCalc, setShowCalc] = useState(false);
   const [hasilCalc, setHasilCalc] = useState<null | { baseHj: number; hj: number; hargaDiskon: number; profitTurun: number }>(null);
+
+  /** Tab aktif pada modal Tambah/Ubah SKU. */
+  type SkuTabKey = 'dasar' | 'harga' | 'toko' | 'konten';
+  const [formTab, setFormTab] = useState<SkuTabKey>('dasar');
 
   const hitungHargaJual = () => {
     const hb = +f.hargaBaru || 0; const pm = +calc.potonganMarketplace || 0; const bt = +calc.biayaTetap || 0; const ek = +calc.ekspetasiKeuntungan || 0; const d = +calc.diskon || 0;
@@ -323,11 +328,11 @@ export function SkuTab() {
   const goPage = (p: number) => setPage(Math.max(1, Math.min(totalPages, p)));
 
   const blank = () => ({ sku: '', nama: '', grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '', supplier: '', kategori: '', satuan: 'pcs', hargaModalLama: '', hargaBaru: '', hargaJual: '', diskonPersen: '', hargaDiskon: '', minStok: '', aktif: 1, videoKonten: false, gambarToko: '', paketBesar: false, parentSku: '', tipeStok: 'mandiri' });
-  const openAdd = () => { setFotoUrl(''); setF(blank()); setFerr(''); setShowForm(true); setEditId(null); hargaBaruManual.current = false; hargaDiskonManual.current = false; setFoto(''); setFotoDirty(false); };
+  const openAdd = () => { setFotoUrl(''); setF(blank()); setFerr(''); setShowForm(true); setEditId(null); setFormTab('dasar'); hargaBaruManual.current = false; hargaDiskonManual.current = false; setFoto(''); setFotoDirty(false); };
   const openEdit = async (i: SkuItem) => {
     setFotoUrl('');
     setF({ sku: i.sku, nama: i.nama, grade: i.grade, kodeSupplierVarian: i.kodeSupplierVarian, statusEditGambar: i.statusEditGambar, statusUploadToko: i.statusUploadToko, supplier: i.supplier, kategori: i.kategori, satuan: i.satuan, hargaModalLama: i.hargaModalLama ? String(i.hargaModalLama) : '', hargaBaru: String(i.hargaBaru), hargaJual: String(i.hargaJual), diskonPersen: i.diskonPersen ? String(i.diskonPersen) : '', hargaDiskon: i.hargaDiskon ? String(i.hargaDiskon) : '', minStok: String(i.minStok), aktif: i.aktif, videoKonten: !!i.videoKonten, gambarToko: i.gambarToko || '', paketBesar: !!i.paketBesar, parentSku: i.parentSku || '', tipeStok: i.tipeStok === 'share' ? 'share' : 'mandiri' });
-    setFerr(''); setEditId(i.id); setShowForm(true); hargaDiskonManual.current = false;
+    setFerr(''); setEditId(i.id); setShowForm(true); setFormTab('dasar'); hargaDiskonManual.current = false;
     // Muat foto existing
     setFoto(''); setFotoDirty(false); setGambarLoading(true);
     try {
@@ -644,7 +649,25 @@ export function SkuTab() {
       {/* ── Form modal ── */}
       {showForm && (<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 overflow-y-auto py-8"><div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl mx-4">
         <p className="text-lg font-bold text-slate-800">{editId ? '✏️ Ubah SKU' : '➕ Tambah SKU'}</p>
+
+        {/* ── Navigasi tab form SKU ── */}
+        <nav role="tablist" aria-label="Bagian form SKU" className="mt-3 flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+          {([
+            ['dasar', '📦 Data Dasar'],
+            ['harga', '💰 Harga'],
+            ['toko', '🏪 Toko MP'],
+            ['konten', '🖼️ Konten'],
+          ] as [SkuTabKey, string][]).map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={formTab === key} onClick={() => setFormTab(key)}
+              className={`flex-1 shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${formTab === key ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+              {label}
+            </button>
+          ))}
+        </nav>
+
         <div className="mt-4 grid grid-cols-2 gap-3">
+          {/* ══ TAB: DATA DASAR ══ */}
+          {formTab === 'dasar' && <>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">SKU *</span><input value={f.sku} onChange={e => setF({ ...f, sku: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Grade</span><input value={f.grade} onChange={e => setF({ ...f, grade: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1 col-span-2"><span className="text-xs font-semibold text-slate-600">Nama *</span><input value={f.nama} onChange={e => setF({ ...f, nama: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
@@ -683,6 +706,10 @@ export function SkuTab() {
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Harga Modal Lama</span><input type="number" value={f.hargaModalLama} onChange={e => setHargaModalLama(e.target.value)} placeholder="Kosong = belum upload" className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Harga Baru (Beli) {!hargaBaruManual.current && f.hargaModalLama && f.hargaBaru === f.hargaModalLama && <span className="text-amber-500 text-[10px]">↳ auto dari Modal</span>}{f.hargaModalLama && f.hargaBaru && +f.hargaModalLama > 0 && +f.hargaBaru !== +f.hargaModalLama && <span className={`text-[10px] ml-1 font-bold ${+f.hargaBaru > +f.hargaModalLama ? 'text-red-500' : 'text-emerald-500'}`}>Δ {calcPersentase(+f.hargaModalLama, +f.hargaBaru)}</span>}</span><input type="number" value={f.hargaBaru} onChange={e => setHargaBaru(e.target.value)} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
 
+          </>}
+
+          {/* ══ TAB: HARGA ══ */}
+          {formTab === 'harga' && <>
           {/* ── Kalkulator Harga Jual ── */}
           <div className="col-span-2 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/50 p-3">
             <button type="button" onClick={() => setShowCalc(!showCalc)} className="flex w-full items-center justify-between text-left">
@@ -715,7 +742,6 @@ export function SkuTab() {
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Harga Discount {f.hargaDiskon && +f.hargaDiskon > 0 && <span className={`text-[10px] ${hargaDiskonManual.current ? 'text-slate-400' : 'text-emerald-500'}`}>{hargaDiskonManual.current ? '✏️ Manual' : `✓ Auto = Harga Jual − ${+f.diskonPersen || 0}%`}</span>}</span><input type="number" value={f.hargaDiskon} onChange={e => setHargaDiskon(e.target.value)} className="rounded-xl border border-emerald-200 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Min Stok</span><input type="number" value={f.minStok} onChange={e => setF({ ...f, minStok: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Status Edit Gambar</span><input value={f.statusEditGambar} onChange={e => setF({ ...f, statusEditGambar: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
-          <label className="flex flex-col gap-1 col-span-2"><span className="text-xs font-semibold text-slate-600">Status Upload Toko</span><input value={f.statusUploadToko} onChange={e => setF({ ...f, statusUploadToko: e.target.value })} placeholder="Shopee — Nama Toko | Lazada — Nama Toko" className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
 
           {/* ── SKU Induk (share stok) ── */}
           <div className="col-span-2 rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/50 p-3 space-y-2">
@@ -727,6 +753,23 @@ export function SkuTab() {
             <p className="text-[10px] text-indigo-500 leading-relaxed">Varian berbagi stok: penjualan/mutasi varian mengurangi stok <strong>SKU induk</strong>. Kalau SKU Induk dikosongkan tapi nama SKU mengandung <code>+</code>, induk otomatis = bagian sebelum <code>+</code> pertama.</p>
           </div>
 
+          </>}
+
+          {/* ══ TAB: TOKO MP ══ */}
+          {formTab === 'toko' && <>
+            {/* Panel tayang marketplace — sumber: tabel sku_toko_listing */}
+            {editId
+              ? <SkuTokoListingPanel skuId={editId} hpp={+f.hargaBaru || 0} tokoList={tokoList} />
+              : <p className="col-span-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-xs text-slate-400">
+                  Simpan SKU terlebih dahulu untuk melihat status tayang di marketplace.
+                </p>}
+
+            {/* Status Upload Toko (manual) — tetap ada sebagai cadangan */}
+            <label className="flex flex-col gap-1 col-span-2"><span className="text-xs font-semibold text-slate-600">Status Upload Toko <span className="font-normal text-[10px] text-slate-400">(manual, opsional)</span></span><input value={f.statusUploadToko} onChange={e => setF({ ...f, statusUploadToko: e.target.value })} placeholder="Shopee — Nama Toko | Lazada — Nama Toko" className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
+          </>}
+
+          {/* ══ TAB: KONTEN ══ */}
+          {formTab === 'konten' && <>
           {/* ── Konten: video + update gambar per toko marketplace (terekam di aktivitas) ── */}
           <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-3">
             <label className="flex items-center gap-2 cursor-pointer">
@@ -753,6 +796,11 @@ export function SkuTab() {
               )}
             </div>
           </div>
+          </>}
+        </div>
+
+        {/* Aktif & Paket Besar selalu tampil di semua tab */}
+        <div className="mt-3 flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2"><input type="checkbox" checked={f.aktif === 1} onChange={e => setF({ ...f, aktif: e.target.checked ? 1 : 0 })} className="rounded" /><span className="text-xs font-semibold text-slate-600">Aktif</span></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={!!f.paketBesar} onChange={e => setF({ ...f, paketBesar: e.target.checked })} className="rounded accent-orange-500" /><span className="text-xs font-semibold text-orange-600">🚛 Paket Besar</span></label>
         </div>

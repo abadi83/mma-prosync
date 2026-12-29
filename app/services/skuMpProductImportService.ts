@@ -1,0 +1,114 @@
+import { query } from '@/lib/db';
+import { getMarketplaceToko } from './marketplaceTokoService';
+import { upsertListing } from './skuTokoListingService';
+import { parseProductRows, cocokkanSku } from '@/app/lib/skuMpProductImport';
+
+const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
+
+export interface ImportResult {
+  tokoMpId: string;
+  tokoNama: string;
+  marketplace: string;
+  feePersen: number;
+  totalBaris: number;
+  dilewati: number;
+  cocok: number;
+  tidakCocok: number;
+  tersimpan: number;
+  gagal: number;
+  detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
+  pesan: string[];
+}
+
+/**
+ * Impor produk marketplace untuk satu toko.
+ *
+ * Alur:
+ *   1. Validasi toko marketplace milik user + ambil setelan fee.
+ *   2. Parse baris spreadsheet (header fleksibel).
+ *   3. Cocokkan SKU ke master (SKU persis -> kode supplier varian).
+ *   4. Upsert ke sku_toko_listing memakai fee toko + HPP SKU terkini.
+ *
+ * Idempoten: aman diunggah berulang (unique per sku_id + toko_mp_id).
+ *
+ * @param rows       baris mentah spreadsheet (baris 0 = header)
+ * @param tokoMpId   id marketplace_toko tujuan
+ */
+export async function importProdukMarketplace(
+  rows: string[][],
+  tokoMpId: string,
+  tokoId?: string
+): Promise<ImportResult> {
+  const owner = tokoId || DEFAULT_TOKO;
+
+  const daftarToko = await getMarketplaceToko(owner);
+  const toko = daftarToko.find(t => t.id === tokoMpId);
+  if (!toko) throw new Error('Toko marketplace tidak ditemukan.');
+
+  const parse = parseProductRows(rows, {
+    feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
+    feeNominal: toko.feeNominal || 0,
+  });
+  if (parse.error) throw new Error(parse.error);
+
+  // Master SKU + HPP untuk pencocokan & perhitungan laba.
+  const { rows: masterRows } = await query(
+    'SELECT id, sku, kode_supplier_varian, harga_beli_baru FROM sku_master WHERE toko_id = $1',
+    [owner]
+  );
+  const masters = masterRows.map(r => ({
+    id: r.id,
+    sku: r.sku,
+    kodeSupplierVarian: r.kode_supplier_varian || '',
+    hpp: Number(r.harga_beli_baru || 0),
+  }));
+
+  const { cocok, tidakCocok } = cocokkanSku(parse.items, masters);
+  const hppById = new Map(masters.map(m => [m.id, m.hpp]));
+
+  let tersimpan = 0;
+  let gagal = 0;
+  const pesan: string[] = [];
+
+  for (const item of cocok) {
+    try {
+      await upsertListing(
+        {
+          skuId: item.skuId,
+          tokoMpId,
+          skuMp: item.skuMp,
+          namaMp: item.namaMp,
+          urlProduk: item.urlProduk,
+          hargaReal: item.hargaReal,
+          diskon: item.diskon,
+          feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
+          feeNominal: toko.feeNominal || 0,
+          targetMargin: toko.targetMargin || 0,
+          hpp: hppById.get(item.skuId) || 0,
+          tayang: item.tayang,
+          sumber: 'upload',
+        },
+        owner
+      );
+      tersimpan++;
+    } catch (err: any) {
+      gagal++;
+      pesan.push(`Gagal simpan ${item.skuMp}: ${err?.message || err}`);
+    }
+  }
+
+  return {
+    tokoMpId,
+    tokoNama: toko.nama,
+    marketplace: toko.marketplace,
+    feePersen: toko.persenFee || 0,
+    totalBaris: parse.items.length + parse.dilewati,
+    dilewati: parse.dilewati,
+    cocok: cocok.length,
+    tidakCocok: tidakCocok.length,
+    tersimpan,
+    gagal,
+    detailTidakCocok: tidakCocok.slice(0, 50).map(i => ({ skuMp: i.skuMp, namaMp: i.namaMp, hargaReal: i.hargaReal })),
+    pesan,
+  };
+}

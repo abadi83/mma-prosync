@@ -1,0 +1,182 @@
+'use client';
+
+import { useState } from 'react';
+import * as XLSX from 'xlsx';
+import { rupiah } from '@/app/lib/skuTokoListing';
+
+interface Toko {
+  id: string;
+  nama: string;
+  marketplace: string;
+  persenFee?: number;
+}
+
+interface Hasil {
+  tokoNama: string;
+  marketplace: string;
+  feePersen: number;
+  totalBaris: number;
+  dilewati: number;
+  cocok: number;
+  tidakCocok: number;
+  tersimpan: number;
+  gagal: number;
+  detailTidakCocok: Array<{ skuMp: string; namaMp: string; hargaReal: number }>;
+  pesan: string[];
+}
+
+/**
+ * Upload produk marketplace per toko.
+ * File dibaca di browser (XLSX), server hanya menerima matriks teks.
+ */
+export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
+  const [tokoMpId, setTokoMpId] = useState('');
+  const [rows, setRows] = useState<string[][] | null>(null);
+  const [fileName, setFileName] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [hasil, setHasil] = useState<Hasil | null>(null);
+  const [err, setErr] = useState('');
+
+  const bacaFile = (file: File) => {
+    setErr(''); setHasil(null); setRows(null); setFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const data = new Uint8Array(ev.target?.result as ArrayBuffer);
+        const wb = XLSX.read(data, { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const raw = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1 });
+        const matrix = raw.map(r => (Array.isArray(r) ? r : []).map(c => String(c ?? '')));
+        if (matrix.filter(r => r.some(c => c.trim())).length < 2) {
+          setErr('File kosong atau hanya berisi header.');
+          return;
+        }
+        setRows(matrix);
+      } catch {
+        setErr('Gagal membaca file. Pastikan format .xlsx, .xls, atau .csv.');
+      }
+    };
+    reader.onerror = () => setErr('Gagal membaca file.');
+    reader.readAsArrayBuffer(file);
+  };
+
+  const kirim = async () => {
+    if (!tokoMpId) { setErr('Pilih toko marketplace terlebih dahulu.'); return; }
+    if (!rows) { setErr('Pilih file produk terlebih dahulu.'); return; }
+    setLoading(true); setErr(''); setHasil(null);
+    try {
+      const res = await fetch('/api/sku-mp-product-import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokoMpId, rows }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setErr(data?.error || 'Gagal mengimpor.'); return; }
+      setHasil(data.hasil as Hasil);
+      setRows(null); setFileName('');
+    } catch {
+      setErr('Gagal mengimpor. Coba lagi.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const tokoTerpilih = tokoList.find(t => t.id === tokoMpId);
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+      <h3 className="text-sm font-bold text-slate-800">📥 Upload Produk Marketplace</h3>
+      <p className="mt-0.5 text-xs text-slate-500">
+        Unggah daftar produk dari satu toko marketplace. SKU yang cocok akan tercatat tayang
+        lengkap dengan harga real, fee toko, dan laba.
+      </p>
+
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-slate-600">Toko Marketplace *</span>
+          <select value={tokoMpId} onChange={e => { setTokoMpId(e.target.value); setHasil(null); }}
+            className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none">
+            <option value="">— Pilih toko —</option>
+            {tokoList.map(t => (
+              <option key={t.id} value={t.id}>{t.marketplace} — {t.nama}{t.persenFee ? ` (fee ${t.persenFee}%)` : ''}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-slate-600">File Produk *</span>
+          <input type="file" accept=".xlsx,.xls,.csv" onChange={e => { const f = e.target.files?.[0]; if (f) bacaFile(f); }}
+            className="rounded-xl border px-2 py-1 text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-brand-500 file:px-2 file:py-1 file:text-xs file:font-semibold file:text-white" />
+        </label>
+      </div>
+
+      {fileName && rows && (
+        <p className="mt-2 rounded-lg bg-slate-50 px-2 py-1.5 text-[11px] text-slate-600">
+          📄 <strong>{fileName}</strong> — {rows.length - 1} baris data siap diimpor
+          {tokoTerpilih ? ` ke ${tokoTerpilih.marketplace} — ${tokoTerpilih.nama}` : ''}.
+        </p>
+      )}
+
+      {err && <p className="mt-2 rounded-lg bg-red-50 px-2 py-1.5 text-[11px] text-red-600">{err}</p>}
+
+      <div className="mt-3 flex items-center gap-2">
+        <button type="button" onClick={() => void kirim()} disabled={loading || !rows || !tokoMpId}
+          className="rounded-xl bg-brand-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+          {loading ? '⏳ Mengimpor…' : '📥 Impor Sekarang'}
+        </button>
+        {rows && <button type="button" onClick={() => { setRows(null); setFileName(''); }} className="text-xs text-slate-500 hover:text-slate-700">Batal</button>}
+      </div>
+
+      <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
+        Kolom yang dikenali: <code>SKU / Kode Produk</code>, <code>Nama Produk</code>,
+        <code>Harga / Harga Jual</code>, <code>Stok</code>, <code>Status</code> (opsional).
+        Nama kolom tidak harus persis — sistem mencari kemiripan.
+      </p>
+
+      {hasil && <HasilImport hasil={hasil} />}
+    </div>
+  );
+
+/** Ringkasan hasil impor: jumlah cocok/tidak cocok + daftar SKU yang belum ada di master. */
+function HasilImport({ hasil }: { hasil: Hasil }) {
+  return (
+    <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+      <p className="text-xs font-bold text-emerald-800">
+        ✅ Impor selesai — {hasil.marketplace} / {hasil.tokoNama} (fee {hasil.feePersen}%)
+      </p>
+      <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] sm:grid-cols-4">
+        <span className="text-slate-500">Total baris</span><span className="font-semibold">{hasil.totalBaris}</span>
+        <span className="text-slate-500">Cocok</span><span className="font-semibold text-emerald-700">{hasil.cocok}</span>
+        <span className="text-slate-500">Tersimpan</span><span className="font-semibold text-emerald-700">{hasil.tersimpan}</span>
+        <span className="text-slate-500">Tidak cocok</span><span className="font-semibold text-amber-600">{hasil.tidakCocok}</span>
+        <span className="text-slate-500">Dilewati</span><span className="font-semibold text-slate-600">{hasil.dilewati}</span>
+        <span className="text-slate-500">Gagal</span>
+        <span className={`font-semibold ${hasil.gagal ? 'text-red-600' : 'text-slate-600'}`}>{hasil.gagal}</span>
+      </div>
+
+      {hasil.detailTidakCocok.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[11px] font-semibold text-amber-700">
+            {hasil.tidakCocok} SKU tidak ditemukan di Master Data — lihat daftar
+          </summary>
+          <div className="mt-1 max-h-40 overflow-y-auto rounded-lg bg-white p-2">
+            {hasil.detailTidakCocok.map((d, i) => (
+              <div key={i} className="flex items-center justify-between gap-2 border-b border-slate-100 py-0.5 text-[10px] last:border-0">
+                <span className="font-mono text-slate-700">{d.skuMp}</span>
+                <span className="flex-1 truncate text-slate-400">{d.namaMp || '-'}</span>
+                <span className="text-slate-500">{rupiah(d.hargaReal)}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-1 text-[10px] text-slate-400">Tambahkan SKU tersebut ke Master Data, lalu unggah ulang.</p>
+        </details>
+      )}
+
+      {hasil.pesan.length > 0 && (
+        <p className="mt-1 text-[10px] text-red-600">{hasil.pesan.slice(0, 3).join(' • ')}</p>
+      )}
+    </div>
+  );
+}
+
+}

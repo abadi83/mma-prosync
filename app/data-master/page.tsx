@@ -10,10 +10,14 @@ import { PelangganTab } from './PelangganTab';
 import { FleetTab } from './FleetTab';
 import TaskHargaTab from '@/app/components/TaskHargaTab';
 
-type Tab = 'sku' | 'paketbesar' | 'konten' | 'supplier' | 'toko' | 'taskharga' | 'pelanggan' | 'fleet';
+import { SkuMpProductUpload } from './SkuMpProductUpload';
+import { useEffect } from 'react';
+
+type Tab = 'sku' | 'paketbesar' | 'konten' | 'supplier' | 'toko' | 'taskharga' | 'pelanggan' | 'fleet' | 'uploadmp';
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'sku', label: 'SKU', icon: '📦' },
+  { key: 'uploadmp', label: 'Upload Produk MP', icon: '📥' },
   { key: 'paketbesar', label: 'Paket Besar', icon: '🚛' },
   { key: 'konten', label: 'Konten', icon: '📸' },
   { key: 'supplier', label: 'Supplier', icon: '🏭' },
@@ -23,8 +27,18 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'fleet', label: 'Fleet', icon: '🚛' },
 ];
 
+const TANPA_LABEL: Tab[] = ['uploadmp'];
+
 export default function DataMasterPage() {
   const [tab, setTab] = useState<Tab>('sku');
+  const [tokoList, setTokoList] = useState<{ id: string; nama: string; marketplace: string; persenFee?: number; feeLain?: number; feeNominal?: number; targetMargin?: number }[]>([]);
+
+  useEffect(() => {
+    fetch('/api/marketplace-toko')
+      .then(r => (r.ok ? r.json() : []))
+      .then(d => setTokoList(Array.isArray(d) ? d : []))
+      .catch(() => setTokoList([]));
+  }, []);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8">
@@ -37,12 +51,13 @@ export default function DataMasterPage() {
         {TABS.map(t => (
           <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
             className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition sm:px-5 sm:text-sm ${tab === t.key ? 'bg-brand-500 text-white shadow' : 'text-slate-600 hover:bg-brand-50 hover:text-brand-700'}`}>
-            <span className="text-base sm:text-lg">{t.icon}</span><span className="hidden sm:inline">{t.label}</span>
+            <span aria-hidden="true" className="text-base sm:text-lg">{t.icon}</span><span className={TANPA_LABEL.includes(t.key) ? undefined : 'sr-only sm:not-sr-only'}>{t.label}</span>
           </button>
         ))}
       </nav>
       <section className="rounded-3xl border border-brand-100 bg-gradient-to-br from-brand-50/70 to-white p-5 shadow-sm sm:p-6">
         {tab === 'sku' && <SkuTab />}
+        {tab === 'uploadmp' && <SkuMpProductUpload tokoList={tokoList} />}
         {tab === 'paketbesar' && <PaketBesarTab />}
         {tab === 'konten' && <KontenSkuTab />}
         {tab === 'supplier' && <SupplierTab />}
