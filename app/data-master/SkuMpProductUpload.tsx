@@ -42,6 +42,45 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
   const [loading, setLoading] = useState(false);
   const [hasil, setHasil] = useState<Hasil | null>(null);
   const [err, setErr] = useState('');
+  const [infoFile, setInfoFile] = useState<string[]>([]);
+
+  /**
+   * Baca BANYAK file sekaligus (TikTok membagi data jadi beberapa file per batch).
+   * Semua baris digabung; header hanya diambil dari file pertama.
+   */
+  const bacaBanyakFile = async (files: File[]) => {
+    setErr(''); setHasil(null); setRows(null);
+    setFileName(files.map(f => f.name).join(', ').slice(0, 250));
+    const semua: string[][] = [];
+    const info: string[] = [];
+    let headerDipakai = false;
+
+    for (const file of files) {
+      try {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const raw = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1 });
+        const matrix = raw.map(r => (Array.isArray(r) ? r : []).map(c => String(c ?? '')));
+        if (matrix.length < 2) { info.push(`${file.name}: kosong`); continue; }
+
+        if (!headerDipakai) {
+          semua.push(...matrix);          // file pertama membawa header
+          headerDipakai = true;
+          info.push(`${file.name}: ${matrix.length - 1} baris`);
+        } else {
+          semua.push(...matrix.slice(1)); // file berikutnya hanya baris data
+          info.push(`${file.name}: ${matrix.length - 1} baris`);
+        }
+      } catch {
+        info.push(`${file.name}: GAGAL dibaca`);
+      }
+    }
+
+    setInfoFile(info);
+    if (semua.length < 2) { setErr('Semua file kosong atau tidak bisa dibaca.'); return; }
+    setRows(semua);
+  };
 
   const bacaFile = (file: File) => {
     setErr(''); setHasil(null); setRows(null); setFileName(file.name);
@@ -79,7 +118,7 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
       const data = await res.json();
       if (!res.ok) { setErr(data?.error || 'Gagal mengimpor.'); return; }
       setHasil(data.hasil as Hasil);
-      setRows(null); setFileName('');
+      setRows(null); setFileName(''); setInfoFile([]);
     } catch {
       setErr('Gagal mengimpor. Coba lagi.');
     } finally {
@@ -110,16 +149,30 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
         </label>
 
         <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">File Produk *</span>
-          <input type="file" accept=".xlsx,.xls,.csv" onChange={e => { const f = e.target.files?.[0]; if (f) bacaFile(f); }}
+          <span className="text-xs font-semibold text-slate-600">File Produk * <span className="font-normal text-[10px] text-slate-400">(bisa pilih banyak file sekaligus)</span></span>
+          <input type="file" accept=".xlsx,.xls,.csv" multiple
+            onChange={e => { const fs = Array.from(e.target.files || []); if (fs.length) void bacaBanyakFile(fs); }}
             className="rounded-xl border px-2 py-1 text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-brand-500 file:px-2 file:py-1 file:text-xs file:font-semibold file:text-white" />
         </label>
       </div>
 
+      {infoFile.length > 0 && (
+        <div className="mt-2 rounded-lg bg-slate-50 px-2 py-1.5">
+          <p className="text-[11px] font-semibold text-slate-700">
+            📄 {infoFile.length} file dibaca
+            {tokoTerpilih ? ` → ${tokoTerpilih.marketplace} — ${tokoTerpilih.nama}` : ''}
+          </p>
+          <div className="mt-0.5 max-h-24 overflow-y-auto">
+            {infoFile.map((s, i) => (
+              <p key={i} className={`text-[10px] ${s.includes('GAGAL') ? 'text-red-500' : s.includes('kosong') ? 'text-amber-600' : 'text-slate-500'}`}>• {s}</p>
+            ))}
+          </div>
+        </div>
+      )}
+
       {fileName && rows && (
-        <p className="mt-2 rounded-lg bg-slate-50 px-2 py-1.5 text-[11px] text-slate-600">
-          📄 <strong>{fileName}</strong> — {rows.length - 1} baris data siap diimpor
-          {tokoTerpilih ? ` ke ${tokoTerpilih.marketplace} — ${tokoTerpilih.nama}` : ''}.
+        <p className="mt-2 rounded-lg bg-brand-50 px-2 py-1.5 text-[11px] font-semibold text-brand-700">
+          ✓ {rows.length - 1} baris data total siap diimpor
         </p>
       )}
 
@@ -130,7 +183,7 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
           className="rounded-xl bg-brand-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
           {loading ? '⏳ Mengimpor…' : '📥 Impor Sekarang'}
         </button>
-        {rows && <button type="button" onClick={() => { setRows(null); setFileName(''); }} className="text-xs text-slate-500 hover:text-slate-700">Batal</button>}
+        {rows && <button type="button" onClick={() => { setRows(null); setFileName(''); setInfoFile([]); }} className="text-xs text-slate-500 hover:text-slate-700">Batal</button>}
       </div>
 
       <p className="mt-2 text-[10px] leading-relaxed text-slate-400">

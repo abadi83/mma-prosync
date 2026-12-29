@@ -148,8 +148,11 @@ describe('isTrueStatus', () => {
   it.each(['aktif', 'Aktif', 'live', 'ACTIVE', '1', 'ya', 'yes', 'publish'])('%s -> true', (v) => {
     expect(isTrueStatus(v)).toBe(true);
   });
-  it.each(['tidak aktif', 'nonaktif', '0', '', 'draft', 'arsip'])('%s -> false', (v) => {
+  it.each(['tidak aktif', 'nonaktif', '0', 'draft', 'arsip'])('%s -> false', (v) => {
     expect(isTrueStatus(v)).toBe(false);
+  });
+  it('sel kosong -> true (tidak ada info status = anggap tayang)', () => {
+    expect(isTrueStatus('')).toBe(true);
   });
 });
 
@@ -243,4 +246,73 @@ describe('BARU: cocokkanSku lewat SKU Induk', () => {
     const r = cocokkanSku([{ skuMp: '888', skuIndukMp: '777', hargaReal: 1000 }], masters);
     expect(r.tidakCocok).toHaveLength(1);
   });
+
+describe('BUGFIX: format file TikTok Shop (underscore & kolom jebakan)', () => {
+  // Header asli TikTok: product_id, category, product_name, product_status,
+  // sku_action, sku_id, variation_name, variation_value, ..., price, ..., quantity,
+  // seller_sku, ...
+  const HEADER_TIKTOK = [
+    'product_id', 'category', 'product_name', 'product_status', 'sku_action',
+    'sku_id', 'variation_name', 'variation_value', 'product_description', 'brand',
+    'price', 'pre_order_time', 'quantity', 'seller_sku', 'minimum_order_quantity',
+  ];
+
+  it('mengambil seller_sku, BUKAN sku_action atau sku_id', () => {
+    const h = mapHeader(HEADER_TIKTOK);
+    expect(h.skuMp).toBe(13);        // seller_sku
+    expect(h.namaMp).toBe(2);        // product_name (underscore)
+    expect(h.hargaReal).toBe(10);    // price
+    expect(h.stok).toBe(12);         // quantity
+    expect(h.status).toBe(3);        // product_status
+  });
+
+  it('sku_action tidak pernah dipakai sebagai SKU', () => {
+    const h = mapHeader(['sku_action', 'seller_sku', 'price']);
+    expect(h.skuMp).toBe(1);
+  });
+
+  it('membaca baris TikTok dengan benar', () => {
+    const rows = [
+      HEADER_TIKTOK,
+      ['1731144531243337589', 'Aksesori Koper (601449)', 'GEMBOK NOMOR 40mm', 'Aktif(1)', 'Ubah(1)',
+       '1731144531243403125', 'Specification', 'Default', '<p>Gembok</p>', '',
+       '31389', '', '100', '200812', '1'],
+      ['1731144531243337590', 'Aksesori Koper (601449)', 'GEMBOK KOPER 50mm', 'Nonaktif(0)', 'Ubah(1)',
+       '1731144531243403126', 'Specification', 'Default', '<p>Gembok</p>', '',
+       '11792', '', '0', 'AP-1-B', '1'],
+    ];
+    const r = parseProductRows(rows);
+
+    expect(r.items).toHaveLength(2);
+    expect(r.items[0]).toMatchObject({
+      skuMp: '200812', namaMp: 'GEMBOK NOMOR 40mm', hargaReal: 31389, stok: 100, tayang: true,
+    });
+    expect(r.items[1]).toMatchObject({ skuMp: 'AP-1-B', hargaReal: 11792, tayang: false });
+  });
+});
+
+describe('BUGFIX: status TikTok "Aktif(1)" / "Nonaktif(0)"', () => {
+  it.each([
+    ['Aktif(1)', true],
+    ['Nonaktif(0)', false],
+    ['Aktif', true],
+    ['Tidak Aktif', false],
+    ['aktif (1)', true],
+    ['', true],
+  ])('%s -> %s', (input, expected) => {
+    expect(isTrueStatus(input)).toBe(expected);
+  });
+});
+
+describe('BUGFIX: normalisasi header underscore', () => {
+  it('product_name dikenali seperti product name', () => {
+    expect(mapHeader(['product_name', 'price']).namaMp).toBe(0);
+    expect(mapHeader(['product name', 'price']).namaMp).toBe(0);
+  });
+
+  it('seller_sku dikenali seperti seller sku', () => {
+    expect(mapHeader(['seller_sku', 'price']).skuMp).toBe(0);
+  });
+});
+
 });

@@ -9,20 +9,39 @@
 /** Alias header -> field internal. Urutan penting: yang lebih spesifik dulu.
  *  CATATAN: 'sku' harus dicoba SEBELUM 'kode produk' — pada file Shopee/TikTok,
  *  kolom "Kode Produk" adalah ID marketplace (mis. 58118297790), sedangkan
- *  kolom "SKU" berisi SKU internal (mis. 200973). */
+ *  kolom "SKU" berisi SKU internal (mis. 200973).
+ *
+ *  TikTok memakai nama kolom ber-underscore (product_name, seller_sku, sku_id)
+ *  dan punya kolom jebakan `sku_action` yang TIDAK boleh dianggap SKU. */
 const ALIAS = {
   skuIndukMp: ['sku induk', 'parent sku', 'induk sku', 'sku parent', 'parent'],
-  skuMp: ['seller sku', 'sku marketplace', 'sku mp', 'variation sku', 'sku', 'sku varian', 'kode variasi',
-          'kode produk', 'product id', 'variation id'],
+  // seller_sku = SKU internal penjual (paling diutamakan), baru sku_id marketplace.
+  skuMp: ['seller sku', 'seller_sku', 'sku marketplace', 'sku mp', 'variation sku',
+          'sku', 'sku varian', 'kode variasi', 'kode produk', 'sku id', 'product id', 'variation id'],
   namaMp: ['nama produk', 'nama barang', 'judul produk', 'nama variasi', 'variasi', 'nama', 'title', 'product name'],
   hargaReal: ['harga setelah diskon', 'harga jual', 'harga tayang', 'harga', 'price', 'harga asli'],
   diskon: ['diskon', 'potongan', 'discount'],
   stok: ['stok tersedia', 'stok', 'stock', 'quantity', 'qty'],
-  status: ['status produk', 'status', 'product status'],
+  status: ['status produk', 'product status', 'status'],
   urlProduk: ['link produk', 'url produk', 'tautan', 'url', 'link'],
 };
 
-const norm = (v) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+/** Kolom yang MIRIP 'sku' tapi bukan SKU — harus diabaikan. */
+const ABAIKAN_HEADER = /^(sku action|sku_action|sku status|sku price|sku stock|aktion)$/i;
+
+/**
+ * Normalisasi nama header:
+ *  - lower case, spasi rapat
+ *  - underscore & tanda hubung jadi spasi  ("product_name" -> "product name")
+ *  - buang karakter non-alfanumerik di tepi
+ * Ini membuat header TikTok (underscore) & Shopee (spasi) sama-sama dikenali.
+ */
+const norm = (v) => String(v ?? '')
+  .trim()
+  .toLowerCase()
+  .replace(/[_\-]+/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
 
 /** Pisahkan digit dari teks harga ("Rp 175.000" -> 175000, "1,5jt" -> 1500000). */
 function toNumber(v) {
@@ -63,25 +82,40 @@ function toNumber(v) {
   return Number.isFinite(n) ? n : 0;
 }
 
-const isTrueStatus = (v) => /^(aktif|tayang|live|active|publish|published|1|ya|yes)$/i.test(String(v ?? '').trim());
+/**
+ * Normalisasi nilai status. TikTok menulis "Aktif(1)" / "Nonaktif(0)",
+ * Shopee menulis "Aktif" / "Tidak Aktif" — buang kurung & angka dulu.
+ * Perhatian: nilai murni angka "0" berarti nonaktif, bukan kosong.
+ */
+const isTrueStatus = (v) => {
+  const raw = String(v ?? '').trim();
+  if (!raw) return true;                     // sel benar-benar kosong = anggap tayang
+  if (/^0$/.test(raw)) return false;         // "0" = nonaktif
+  const s = raw.toLowerCase().replace(/[()0-9]/g, '').trim();
+  if (!s) return true;                       // mis. "(1)" saja -> anggap tayang
+  if (/^(non\s*aktif|tidak\s*aktif|nonactive|inactive|draft|arsip|archived|deleted|dihapus|ditutup)$/.test(s)) return false;
+  return /^(aktif|tayang|live|active|publish|published|ya|yes)$/.test(s);
+};
 
 /**
  * Petakan header baris pertama ke indeks kolom internal.
  * @returns {object} { skuMp?:number, namaMp?:number, hargaReal?:number, ... }
  */
 function mapHeader(headerRow) {
-  const headers = (headerRow || []).map(norm);
+  const raw = (headerRow || []).map(norm);
+  // Tandai kolom jebakan (sku_action dsb) agar tidak pernah dipakai sebagai SKU.
+  const headers = raw.map(h => (ABAIKAN_HEADER.test(h) ? '' : h));
   const map = {};
   const dipakai = new Set();
 
   for (const [field, aliases] of Object.entries(ALIAS)) {
     for (const alias of aliases) {
-      const idx = headers.findIndex((h, i) => !dipakai.has(i) && h === alias);
+      const idx = headers.findIndex((h, i) => !dipakai.has(i) && h !== '' && h === alias);
       if (idx !== -1) { map[field] = idx; dipakai.add(idx); break; }
     }
     if (map[field] === undefined) {
       for (const alias of aliases) {
-        const idx = headers.findIndex((h, i) => !dipakai.has(i) && h.includes(alias));
+        const idx = headers.findIndex((h, i) => !dipakai.has(i) && h !== '' && h.includes(alias));
         if (idx !== -1) { map[field] = idx; dipakai.add(idx); break; }
       }
     }
