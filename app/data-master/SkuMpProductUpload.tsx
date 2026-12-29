@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { rupiah } from '@/app/lib/skuTokoListing';
+import { cariBarisHeader, mapHeader } from '@/app/lib/skuMpProductImport';
 
 interface Toko {
   id: string;
@@ -84,10 +85,32 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
           const raw = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1 });
           const matrix = raw.map(r => (Array.isArray(r) ? r : []).map(c => String(c ?? '')));
           const barisData = matrix.filter(r => r.some(c => String(c).trim() !== '')).length;
-          jejak.push(`${namaPendek}: ${matrix.length} baris mentah, ${barisData} berisi data`);
+
+          // Deteksi file yang hanya berisi header (tanpa produk).
+          const idxHeader = cariBarisHeader(matrix);
+          let barisProduk = 0;
+          if (idxHeader !== -1) {
+            // Baris setelah header yang punya nilai di kolom SKU/harga = produk nyata.
+            const map = mapHeader(matrix[idxHeader]) as { skuMp?: number };
+            const kolSku = map.skuMp;
+            for (let r = idxHeader + 1; r < matrix.length; r++) {
+              const row = matrix[r] || [];
+              const isiSku = kolSku !== undefined ? String(row[kolSku] ?? '').trim() : '';
+              const adaIsi = row.some(c => String(c).trim() !== '');
+              if (isiSku && adaIsi) barisProduk++;
+            }
+          }
+
+          jejak.push(`${namaPendek}: ${matrix.length} baris mentah, ${barisData} berisi teks, ${barisProduk} baris produk`);
           setJejak([...jejak]);
 
-          if (barisData < 2) { info.push(`${file.name}: kosong (${barisData} baris)`); continue; }
+          if (barisProduk === 0) {
+            const ket = idxHeader === -1
+              ? 'header (SKU+Harga) tidak ditemukan'
+              : 'hanya berisi header/petunjuk, tanpa baris produk';
+            info.push(`${file.name}: KOSONG — ${ket}`);
+            continue;
+          }
 
           if (!headerDipakai) {
             semua.push(...matrix);
@@ -95,7 +118,7 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
           } else {
             semua.push(...matrix.slice(1));
           }
-          info.push(`${file.name}: ${barisData - 1} baris`);
+          info.push(`${file.name}: ${barisProduk} produk`);
         } catch (e: any) {
           info.push(`${file.name}: GAGAL — ${e?.message || e}`);
           jejak.push(`${namaPendek}: ERROR ${e?.message || e}`);
@@ -104,7 +127,7 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
       }
 
       setInfoFile(info);
-      jejak.push(`Selesai: ${info.length} file diproses, ${Math.max(0, semua.length - 1)} baris data terkumpul`);
+      jejak.push(`Selesai: ${info.length} file diproses, ${Math.max(0, semua.length - 1)} baris terkumpul`);
       setJejak([...jejak]);
 
       if (semua.length < 2) {
