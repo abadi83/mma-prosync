@@ -51,6 +51,19 @@ export async function updateMarketplaceToko(id: string, data: Partial<TokoItem>,
   if (sets.length === 0) return mapRow(existing);
   vals.push(id);
   const { rows } = await query(`UPDATE marketplace_toko SET ${sets.join(', ')} WHERE id = $${i} RETURNING *`, vals);
+
+  // Setelan biaya berubah → hitung ulang listing lama agar laba & margin konsisten.
+  const biayaBerubah = ['persenFee', 'feeNominal', 'feeLain', 'targetMargin', 'pajakPersen', 'operasionalPersen']
+    .some(k => (data as any)[k] !== undefined);
+  if (biayaBerubah && rows[0]) {
+    try {
+      const { hitungUlangListing } = await import('./skuTokoListingService');
+      await hitungUlangListing(id, tokoId || DEFAULT_TOKO);
+    } catch (err: any) {
+      console.error('Gagal hitung ulang listing setelah ubah setelan toko:', err?.message);
+    }
+  }
+
   return rows[0] ? mapRow(rows[0]) : null;
 }
 

@@ -182,6 +182,62 @@ export async function getListingRingkas(tokoId?: string): Promise<Array<{
   }));
 }
 
+/**
+ * Hitung ulang fee, laba, margin, dan harga pada listing yang SUDAH tersimpan
+ * memakai setelan toko terkini. Dipakai saat setelan toko diubah, atau lewat
+ * tombol manual di UI.
+ *
+ * Snapshot harga_real & stok tidak diubah; hanya turunan biaya yang diperbarui.
+ *
+ * @param tokoMpId  batasi ke satu toko marketplace (opsional — kosong = semua toko)
+ * @returns jumlah listing yang diperbarui
+ */
+export async function hitungUlangListing(tokoMpId?: string, tokoOwnerId?: string): Promise<number> {
+  const owner = tokoOwnerId || DEFAULT_TOKO;
+
+  const params: any[] = [owner];
+  let filterToko = '';
+  if (tokoMpId) { params.push(tokoMpId); filterToko = ' AND l.toko_mp_id = $2'; }
+
+  const { rows } = await query(
+    `SELECT l.id, l.sku_id, l.harga_real, l.hpp_snapshot AS hpp_lama,
+            sm.harga_beli_baru,
+            k.persen_fee, k.fee_lain, k.fee_nominal, k.pajak_persen,
+            k.operasional_persen, k.target_margin_persen
+       FROM sku_toko_listing l
+       JOIN marketplace_toko k ON k.id = l.toko_mp_id
+       LEFT JOIN sku_master sm ON sm.id = l.sku_id
+      WHERE l.toko_id = $1${filterToko}`,
+    params
+  );
+
+  let diperbarui = 0;
+  for (const r of rows) {
+    // HPP: pakai HPP master terkini bila ada, selain itu pakai snapshot lama.
+    const hpp = Number(r.harga_beli_baru) > 0 ? Number(r.harga_beli_baru) : Number(r.hpp_lama) || 0;
+    const hit = hitungListing({
+      hargaReal: Number(r.harga_real) || 0,
+      feePersen: (Number(r.persen_fee) || 0) + (Number(r.fee_lain) || 0),
+      feeNominal: Number(r.fee_nominal) || 0,
+      hpp,
+      targetMargin: Number(r.target_margin_persen) || 0,
+      pajakPersen: Number(r.pajak_persen) || 0,
+      operasionalPersen: Number(r.operasional_persen) || 0,
+    });
+
+    await query(
+      `UPDATE sku_toko_listing
+          SET fee_persen = $1, fee_nominal = $2, hpp_snapshot = $3,
+              laba = $4, margin_persen = $5, updated_at = NOW()
+        WHERE id = $6 AND toko_id = $7`,
+      [hit.feePersen, hit.feeTotal, hit.hppEfektif, hit.laba, hit.marginPersen, r.id, owner]
+    );
+    diperbarui++;
+  }
+
+  return diperbarui;
+}
+
 /** Hapus satu listing (mis. SKU tidak lagi tayang di toko itu). */
 export async function deleteListing(id: string, tokoId?: string): Promise<boolean> {
   const { rowCount } = await query(

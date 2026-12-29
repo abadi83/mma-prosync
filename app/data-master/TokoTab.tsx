@@ -27,6 +27,27 @@ export function TokoTab() {
   const [delId, setDelId] = useState<string | null>(null);
   const [f, setF] = useState(KOSONG);
   const [err, setErr] = useState('');
+  const [hitungUlang, setHitungUlang] = useState<{ loading: boolean; pesan: string }>({ loading: false, pesan: '' });
+
+  /** Hitung ulang fee/laba semua listing toko ini memakai setelan terkini. */
+  const jalankanHitungUlang = async (tokoMpId: string, nama: string) => {
+    setHitungUlang({ loading: true, pesan: '' });
+    try {
+      const res = await fetch('/api/sku-toko-listing/hitung-ulang', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tokoMpId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setHitungUlang({ loading: false, pesan: data?.error || 'Gagal menghitung ulang.' });
+        return;
+      }
+      setHitungUlang({ loading: false, pesan: `✅ ${data.diperbarui} item ${nama} dihitung ulang.` });
+    } catch {
+      setHitungUlang({ loading: false, pesan: 'Gagal menghitung ulang.' });
+    }
+  };
 
   const reset = () => { setF(KOSONG); setErr(''); setEditId(null); };
   const openAdd = () => { reset(); setShow(true); };
@@ -126,6 +147,17 @@ export function TokoTab() {
         </div>
       </ModalForm>}
       {delId && <ModalConfirm title="🗑️ Hapus Toko" msg="Yakin hapus toko ini?" onCancel={() => setDelId(null)} onConfirm={async () => { await remove(delId); setDelId(null); }} />}
+
+      {hitungUlang.pesan && (
+        <p className={`mt-3 rounded-lg px-3 py-2 text-xs font-semibold ${hitungUlang.pesan.startsWith('✅') ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}`}>
+          {hitungUlang.pesan}
+        </p>
+      )}
+
+      <p className="mt-2 text-[10px] text-slate-400">
+        💡 Mengubah Fee / Pajak / Operasional / Margin otomatis menghitung ulang listing toko tersebut.
+        Tombol <strong>⟳</strong> untuk menghitung ulang manual bila perlu.
+      </p>
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
         <table className="w-full text-left text-sm">
           <thead><tr className="bg-brand-50 text-xs uppercase text-brand-500">{['Nama','Marketplace','Link','Fee MP','Biaya Lain','Biaya Tetap','Pajak','Operasional','Margin','Terima (Rp100rb)','Aksi'].map(c => <th key={c} className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead>
@@ -142,7 +174,7 @@ export function TokoTab() {
                 <td className="px-3 py-3 text-slate-600">{t.operasionalPersen || 0}%</td>
                 <td className="px-3 py-3 text-slate-600">{t.targetMargin || 0}%</td>
                 <td className="px-3 py-3 font-semibold text-brand-700">Rp {contoh(t).toLocaleString('id-ID')}</td>
-                <td className="px-3 py-3"><div className="flex gap-1"><button onClick={() => openEdit(t)} className="rounded-lg bg-brand-100 px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-200">✏️</button><button onClick={() => setDelId(t.id)} className="rounded-lg bg-red-100 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-200">🗑️</button></div></td>
+                <td className="px-3 py-3"><div className="flex gap-1"><button onClick={() => openEdit(t)} className="rounded-lg bg-brand-100 px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-200">✏️</button><button onClick={() => void jalankanHitungUlang(t.id, `${t.marketplace} — ${t.nama}`)} disabled={hitungUlang.loading} title="Hitung ulang fee & laba listing toko ini memakai setelan terkini" className="rounded-lg bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-200 disabled:opacity-50">⟳</button><button onClick={() => setDelId(t.id)} className="rounded-lg bg-red-100 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-200">🗑️</button></div></td>
               </tr>
             ))}
           </tbody>
