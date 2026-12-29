@@ -91,6 +91,40 @@ export async function createSku(data: Omit<SkuItem, 'id'>, tokoId?: string): Pro
      data.videoKonten ? true : false, data.gambarToko || '', data.paketBesar ? true : false,
      data.parentSku || null, data.tipeStok === 'share' ? 'share' : 'mandiri']
   );
+
+  // createSku bersifat upsert: bila HPP berubah lewat jalur ini (import/pembelian),
+  // catat juga agar tidak ada perubahan modal yang terlewat.
+  if (rows[0] && Number(data.hargaBaru) > 0) {
+    try {
+      const { rows: sebelum } = await query(
+        'SELECT 1 FROM sku_hpp_change_alert WHERE toko_id = $1 AND sku_id = $2 LIMIT 1',
+        [tokoId || DEFAULT_TOKO, rows[0].id]
+      );
+      // Hanya periksa bila SKU sudah pernah ada (bukan SKU baru).
+      if (sebelum.length > 0 || Number(data.hargaModalLama) > 0) {
+        const lama = Number(data.hargaModalLama || 0);
+        const baru = Number(rows[0].harga_beli_baru || 0);
+        if (lama > 0 && lama !== baru) {
+          const { catatPerubahanHpp } = await import('./skuHppAlertService');
+          await catatPerubahanHpp(
+            {
+              skuId: rows[0].id,
+              sku: rows[0].sku,
+              nama: rows[0].nama,
+              hppLama: lama,
+              hppBaru: baru,
+              hargaJual: Number(rows[0].harga_jual || 0),
+              sumber: 'import',
+            },
+            tokoId || DEFAULT_TOKO
+          );
+        }
+      }
+    } catch (err: any) {
+      console.error('Gagal mencatat perubahan HPP (createSku):', err?.message);
+    }
+  }
+
   return mapRow(rows[0]);
 }
 
@@ -115,6 +149,32 @@ export async function updateSku(id: string, data: Partial<SkuItem>, tokoId?: str
   if (sets.length === 0) return mapRow(existing);
   vals.push(id);
   const { rows } = await query(`UPDATE sku_master SET ${sets.join(', ')}, updated_at=NOW() WHERE id = $${i} RETURNING *`, vals);
+
+  // Deteksi perubahan HPP → catat agar harga jual / laba MP ditinjau ulang.
+  if (rows[0] && data.hargaBaru !== undefined) {
+    const lama = Number(existing.harga_beli_baru || 0);
+    const baru = Number(rows[0].harga_beli_baru || 0);
+    if (lama !== baru && baru > 0) {
+      try {
+        const { catatPerubahanHpp } = await import('./skuHppAlertService');
+        await catatPerubahanHpp(
+          {
+            skuId: rows[0].id,
+            sku: rows[0].sku,
+            nama: rows[0].nama,
+            hppLama: lama,
+            hppBaru: baru,
+            hargaJual: Number(rows[0].harga_jual || 0),
+            sumber: 'master-sku',
+          },
+          tokoId || DEFAULT_TOKO
+        );
+      } catch (err: any) {
+        console.error('Gagal mencatat perubahan HPP:', err?.message);
+      }
+    }
+  }
+
   return rows[0] ? mapRow(rows[0]) : null;
 }
 

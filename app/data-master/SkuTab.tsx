@@ -12,6 +12,7 @@ import { hitungHargaWeb, hitungHargaReseller, type HargaKanalSettings } from '@/
 import { ModalConfirm } from './modals';
 import { SkuTokoListingPanel } from './SkuTokoListingPanel';
 import { SkuMpTidakCocokPanel } from './SkuMpTidakCocokPanel';
+import { SkuHppAlertPanel } from './SkuHppAlertPanel';
 import SkuTableScroll from './SkuTableScroll';
 
 /* ── helper: ekstrak marketplace dari status upload ── */
@@ -674,6 +675,7 @@ export function SkuTab() {
   return (
     <div>
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-brand-500 to-brand-300" />
+      <SkuHppAlertPanel />
       <SkuMpTidakCocokPanel />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
