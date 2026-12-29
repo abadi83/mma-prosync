@@ -111,6 +111,7 @@ export async function importProdukMarketplace(
       hpp: hppItem,
       targetMargin: toko.targetMargin || 0,
       pajakPersen: toko.pajakPersen || 0,
+      operasionalPersen: toko.operasionalPersen || 0,
     });
     if (typeof hitungAwal.laba === 'number' && hitungAwal.laba < 0 && rugi.length < 50) {
       rugi.push({
@@ -135,6 +136,7 @@ export async function importProdukMarketplace(
           feeNominal: toko.feeNominal || 0,
           targetMargin: toko.targetMargin || 0,
           pajakPersen: toko.pajakPersen || 0,
+          operasionalPersen: toko.operasionalPersen || 0,
           hpp: hppById.get(item.skuId) || 0,
           tayang: item.tayang,
           sumber: 'upload',

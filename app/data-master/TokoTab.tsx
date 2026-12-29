@@ -7,7 +7,18 @@ import { ModalForm, ModalConfirm } from './modals';
 
 const MARKETPLACES = ['Shopee', 'Tokopedia', 'Lazada', 'TikTok Shop', 'Website'];
 
-const KOSONG = { nama: '', marketplace: '', link: '', persenFee: '', feeNominal: '', feeLain: '', targetMargin: '', pajakPersen: '' };
+const KOSONG = { nama: '', marketplace: '', link: '', persenFee: '', feeNominal: '', feeLain: '', targetMargin: '', pajakPersen: '', operasionalPersen: '' };
+
+/** Referensi margin berdasarkan total potongan (fee + operasional). */
+const SARAN_MARGIN = [
+  { sampai: 10, label: '≤ 10%', margin: '25 – 40%', ket: 'Sangat ringan — ruang margin lebar' },
+  { sampai: 15, label: '11 – 15%', margin: '20 – 35%', ket: 'Ringan — masih kompetitif' },
+  { sampai: 20, label: '16 – 20%', margin: '15 – 30%', ket: 'Sedang' },
+  { sampai: 25, label: '21 – 25%', margin: '12 – 22%', ket: 'Cukup berat — cek harga pasar' },
+  { sampai: 30, label: '26 – 30%', margin: '10 – 18%', ket: 'Berat — margin tipis' },
+  { sampai: 40, label: '31 – 40%', margin: '8 – 15%', ket: 'Sangat berat — banyak SKU tak layak' },
+  { sampai: 101, label: '> 40%', margin: '≤ 10%', ket: 'Kritis — pertimbangkan kanal lain' },
+];
 
 export function TokoTab() {
   const { items: list, create, update, remove } = useApiList<TokoItem>({ endpoint: '/api/marketplace-toko' });
@@ -29,6 +40,7 @@ export function TokoTab() {
       feeLain: String(t.feeLain ?? 0),
       targetMargin: String(t.targetMargin ?? 0),
       pajakPersen: String(t.pajakPersen ?? 0),
+      operasionalPersen: String(t.operasionalPersen ?? 0),
     });
     setEditId(t.id); setShow(true);
   };
@@ -42,6 +54,7 @@ export function TokoTab() {
       feeLain: +f.feeLain || 0,
       targetMargin: +f.targetMargin || 0,
       pajakPersen: +f.pajakPersen || 0,
+      operasionalPersen: +f.operasionalPersen || 0,
     };
     if (editId) await update(editId, payload);
     else await create(payload);
@@ -49,9 +62,9 @@ export function TokoTab() {
   };
 
   /** Contoh perhitungan fee untuk harga Rp 100.000 agar setelan mudah dipahami. */
-  const contoh = (t: { persenFee: number; feeNominal: number; feeLain: number }, harga = 100000) => {
-    const potongan = harga * ((+t.persenFee || 0) + (+t.feeLain || 0)) / 100;
-    return Math.round(harga - potongan - (+t.feeNominal || 0));
+  const contoh = (t: { persenFee: number; feeNominal: number; feeLain: number; operasionalPersen?: number }, harga = 100000) => {
+    const persen = (+t.persenFee || 0) + (+t.feeLain || 0) + (+(t.operasionalPersen ?? 0) || 0);
+    return Math.round(harga - (harga * persen / 100) - (+t.feeNominal || 0));
   };
 
   return (
@@ -97,6 +110,11 @@ export function TokoTab() {
               <input value={f.pajakPersen} onChange={e => setF({ ...f, pajakPersen: e.target.value })} placeholder="11" type="number" step="0.1"
                 className="rounded-lg border px-2 py-1 text-sm" />
             </label>
+            <label className="flex flex-col gap-0.5">
+              <span className="text-[10px] font-semibold text-slate-500">Operasional (%)</span>
+              <input value={f.operasionalPersen} onChange={e => setF({ ...f, operasionalPersen: e.target.value })} placeholder="5" type="number" step="0.1"
+                className="rounded-lg border px-2 py-1 text-sm" />
+            </label>
           </div>
           <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
             Contoh harga jual Rp 100.000 → diterima{' '}
@@ -110,7 +128,7 @@ export function TokoTab() {
       {delId && <ModalConfirm title="🗑️ Hapus Toko" msg="Yakin hapus toko ini?" onCancel={() => setDelId(null)} onConfirm={async () => { await remove(delId); setDelId(null); }} />}
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
         <table className="w-full text-left text-sm">
-          <thead><tr className="bg-brand-50 text-xs uppercase text-brand-500">{['Nama','Marketplace','Link','Fee MP','Biaya Lain','Biaya Tetap','Pajak','Margin','Terima (Rp100rb)','Aksi'].map(c => <th key={c} className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead>
+          <thead><tr className="bg-brand-50 text-xs uppercase text-brand-500">{['Nama','Marketplace','Link','Fee MP','Biaya Lain','Biaya Tetap','Pajak','Operasional','Margin','Terima (Rp100rb)','Aksi'].map(c => <th key={c} className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-50 bg-white">
             {list.map((t, i) => (
               <tr key={t.id} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'}>
@@ -121,6 +139,7 @@ export function TokoTab() {
                 <td className="px-3 py-3 text-slate-600">{t.feeLain || 0}%</td>
                 <td className="px-3 py-3 text-slate-600">{t.feeNominal ? `Rp ${t.feeNominal.toLocaleString('id-ID')}` : '-'}</td>
                 <td className="px-3 py-3 text-slate-600">{t.pajakPersen || 0}%</td>
+                <td className="px-3 py-3 text-slate-600">{t.operasionalPersen || 0}%</td>
                 <td className="px-3 py-3 text-slate-600">{t.targetMargin || 0}%</td>
                 <td className="px-3 py-3 font-semibold text-brand-700">Rp {contoh(t).toLocaleString('id-ID')}</td>
                 <td className="px-3 py-3"><div className="flex gap-1"><button onClick={() => openEdit(t)} className="rounded-lg bg-brand-100 px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-200">✏️</button><button onClick={() => setDelId(t.id)} className="rounded-lg bg-red-100 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-200">🗑️</button></div></td>
@@ -128,6 +147,39 @@ export function TokoTab() {
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* ── Referensi margin berdasarkan total potongan ── */}
+      <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4">
+        <p className="text-sm font-bold text-slate-800">📊 Referensi Target Margin</p>
+        <p className="mt-0.5 text-xs text-slate-500">
+          Total potongan = Fee MP + Biaya lain + Operasional. Makin besar potongan, makin kecil margin yang bisa dijaga.
+        </p>
+        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-100">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-brand-50 text-[11px] uppercase text-brand-500">
+                <th className="px-3 py-2 font-semibold">Total Potongan</th>
+                <th className="px-3 py-2 font-semibold">Saran Margin</th>
+                <th className="px-3 py-2 font-semibold">Keterangan</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-50">
+              {SARAN_MARGIN.map((s, i) => (
+                <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'}>
+                  <td className="px-3 py-2 font-semibold text-slate-700">{s.label}</td>
+                  <td className="px-3 py-2 font-bold text-brand-700">{s.margin}</td>
+                  <td className="px-3 py-2 text-slate-500">{s.ket}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-2 space-y-0.5 text-[10px] leading-relaxed text-slate-400">
+          <p>• <strong>Margin</strong> = laba ÷ uang diterima (setelah fee &amp; operasional). Maks 100%.</p>
+          <p>• Batas: fee + biaya lain + operasional + margin <strong>harus &lt; 100%</strong>, kalau tidak harga usulan tidak bisa dihitung.</p>
+          <p>• Contoh: potongan 30% + margin 40% = 70% → harga usulan ≈ 3,3× HPP. Cek harga pasar sebelum dipakai.</p>
+        </div>
       </div>
     </div>
   );

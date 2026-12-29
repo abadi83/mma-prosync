@@ -127,7 +127,7 @@ describe('hitungListing — harga usulan per marketplace', () => {
   it('menolak fee + target margin >= 100%', () => {
     const r = hitungListing({ hargaReal: 150000, feePersen: 85, hpp: 100000, targetMargin: 20 });
     expect(r.hargaUsulan).toBeNull();
-    expect(r.alasan).toContain('Fee + target margin tidak boleh 100% atau lebih.');
+    expect(r.alasan.some((a: string) => a.includes('tidak boleh 100%'))).toBe(true);
   });
 
   it('usulan naik saat fee marketplace lebih besar', () => {
@@ -237,6 +237,55 @@ describe('BARU: fee dipisah — potongan persen vs biaya tetap', () => {
     const r = hitungListing({ hargaReal: 35000, feePersen: 30, feeNominal: 1250, hpp: 29000, pajakPersen: 1 });
     expect(r.laba).toBeLessThan(0);
     expect(r.marginPersen).toBeLessThan(0);
+  });
+});
+
+
+describe('BARU: biaya operasional dipotong dari nilai jual', () => {
+  it('memotong operasional dari diterima', () => {
+    // 100.000 - fee 10% (10.000) - operasional 5% (5.000) = 85.000
+    const r = hitungListing({ hargaReal: 100000, feePersen: 10, operasionalPersen: 5, hpp: 60000 });
+    expect(r.biayaOperasional).toBe(5000);
+    expect(r.diterima).toBe(85000);
+    expect(r.laba).toBe(25000);
+  });
+
+  it('operasional menurunkan margin & laba', () => {
+    const tanpa = hitungListing({ hargaReal: 100000, feePersen: 10, hpp: 60000 });
+    const dengan = hitungListing({ hargaReal: 100000, feePersen: 10, operasionalPersen: 5, hpp: 60000 });
+    expect(dengan.laba).toBeLessThan(tanpa.laba!);
+    expect(dengan.marginPersen).toBeLessThan(tanpa.marginPersen!);
+  });
+
+  it('harga usulan memperhitungkan operasional', () => {
+    // (100.000 + 1.250) / (1 - 0.10 - 0.05 - 0.20) = 101.250 / 0.65 = 155.769
+    const r = hitungListing({
+      hargaReal: 1, feePersen: 10, feeNominal: 1250, operasionalPersen: 5,
+      hpp: 100000, targetMargin: 20,
+    });
+    expect(r.hargaUsulan).toBe(155770);
+  });
+
+  it('menolak fee + operasional + margin >= 100%', () => {
+    const r = hitungListing({
+      hargaReal: 100000, feePersen: 60, operasionalPersen: 20,
+      hpp: 50000, targetMargin: 25,
+    });
+    expect(r.hargaUsulan).toBeNull();
+    expect(r.alasan).toContain('Fee + operasional + target margin tidak boleh 100% atau lebih.');
+  });
+
+  it('menolak operasional 100% atau lebih', () => {
+    const r = hitungListing({ hargaReal: 100000, feePersen: 10, operasionalPersen: 100, hpp: 50000 });
+    expect(r.valid).toBe(false);
+    expect(r.alasan).toContain('Biaya operasional harus 0 sampai kurang dari 100.');
+  });
+
+  it('operasional 0 tidak mengubah apa pun', () => {
+    const a = hitungListing({ hargaReal: 100000, feePersen: 10, hpp: 60000 });
+    const b = hitungListing({ hargaReal: 100000, feePersen: 10, operasionalPersen: 0, hpp: 60000 });
+    expect(b.diterima).toBe(a.diterima);
+    expect(b.biayaOperasional).toBe(0);
   });
 });
 

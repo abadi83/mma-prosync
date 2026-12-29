@@ -70,6 +70,7 @@ export async function POST(request: Request) {
         hpp: Number(body?.hpp) || 0,
         targetMargin: Number(body?.targetMargin) || 0,
         pajakPersen: Number(body?.pajakPersen) || 0,
+        operasionalPersen: Number(body?.operasionalPersen) || 0,
         tayang: body?.tayang !== false,
         sumber: body?.sumber,
       },

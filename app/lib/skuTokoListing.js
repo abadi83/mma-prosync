@@ -18,7 +18,8 @@
  * @param {number} [input.hpp]         HPP/modal per unit (Rp)
  * @param {number} [input.targetMargin] target margin penjualan (%) untuk harga usulan
  * @param {number} [input.pajakPersen] pajak penjualan (%) — menaikkan HPP efektif
- * @returns {{ hargaSetelahDiskon:number, diterima:number, feeNominal:number, feePotonganPersen:number, feeTetap:number, feeTotal:number, feePersen:number, hpp:number, hppEfektif:number, pajakPersen:number, laba:number|null, marginPersen:number|null, markupPersen:number|null, targetMargin:number, hargaUsulan:number|null, selisih:number|null, adaHarga:boolean, valid:boolean, alasan:string[] }}
+ * @param {number} [input.operasionalPersen] biaya operasional (%) — dipotong dari nilai jual
+ * @returns {{ hargaSetelahDiskon:number, diterima:number, feeNominal:number, feePotonganPersen:number, feeTetap:number, feeTotal:number, feePersen:number, hpp:number, hppEfektif:number, pajakPersen:number, operasionalPersen:number, biayaOperasional:number, laba:number|null, marginPersen:number|null, markupPersen:number|null, targetMargin:number, hargaUsulan:number|null, selisih:number|null, adaHarga:boolean, valid:boolean, alasan:string[] }}
  */
 function hitungListing(input) {
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -31,6 +32,7 @@ function hitungListing(input) {
   const feeNominal = num(input.feeNominal);
   const hpp = num(input.hpp);
   const pajakPersen = num(input.pajakPersen);
+  const operasionalPersen = num(input.operasionalPersen);
 
   if (hargaReal < 0) alasan.push('Harga real tidak boleh negatif.');
   if (diskon < 0) alasan.push('Diskon tidak boleh negatif.');
@@ -39,6 +41,7 @@ function hitungListing(input) {
   if (feeLain < 0 || feeLain >= 100) alasan.push('Biaya lain harus 0 sampai kurang dari 100.');
   if (feeNominal < 0) alasan.push('Biaya tetap tidak boleh negatif.');
   if (pajakPersen < 0 || pajakPersen >= 100) alasan.push('Pajak harus 0 sampai kurang dari 100.');
+  if (operasionalPersen < 0 || operasionalPersen >= 100) alasan.push('Biaya operasional harus 0 sampai kurang dari 100.');
 
   const hargaSetelahDiskon = Math.max(0, hargaReal - diskon);
   // Fee = potongan persen (dari harga) + biaya tetap.
@@ -50,7 +53,10 @@ function hitungListing(input) {
   const feeTetap = feeNominal;
   /** Total fee yang dipotong marketplace (Rp) = potongan persen + biaya tetap. */
   const feeTotal = feePotonganPersen + feeTetap;
-  const diterima = hargaSetelahDiskon - feeTotal;
+  /** Biaya operasional (Rp) — iklan, packing, kirim, retur, admin. */
+  const biayaOperasional = Math.round(hargaSetelahDiskon * operasionalPersen / 100);
+  /** Uang yang benar-benar masuk setelah fee marketplace & operasional. */
+  const diterima = hargaSetelahDiskon - feeTotal - biayaOperasional;
 
   const valid = alasan.length === 0 && hargaReal > 0;
   if (hargaReal <= 0) alasan.push('Harga real belum diisi.');
@@ -62,17 +68,17 @@ function hitungListing(input) {
   const laba = adaHpp ? diterima - hppEfektif : null;
 
   // ── Harga usulan: harga tayang agar margin penjualan mencapai target ──
-  // Rumus: harga = (HPP efektif + biaya tetap) / (1 - fee% - target margin%)
+  // Rumus: harga = (HPP efektif + biaya tetap) / (1 - fee% - operasional% - target margin%)
   const targetMargin = num(input.targetMargin);
   let hargaUsulan = null;
   let selisih = null;
   if (adaHpp && targetMargin > 0 && targetMargin < 100) {
-    const penyebut = 1 - totalPersen / 100 - targetMargin / 100;
+    const penyebut = 1 - totalPersen / 100 - operasionalPersen / 100 - targetMargin / 100;
     if (penyebut > 1e-9) {
       hargaUsulan = Math.ceil((hppEfektif + feeNominal) / penyebut);
       if (hargaReal > 0) selisih = hargaReal - hargaUsulan;
     } else {
-      alasan.push('Fee + target margin tidak boleh 100% atau lebih.');
+      alasan.push('Fee + operasional + target margin tidak boleh 100% atau lebih.');
     }
   }
 
@@ -87,6 +93,8 @@ function hitungListing(input) {
     hpp,
     hppEfektif,
     pajakPersen,
+    operasionalPersen,
+    biayaOperasional,
     laba,
     marginPersen: adaHpp && diterima > 0 ? (laba / diterima) * 100 : null,
     markupPersen: adaHpp && hppEfektif > 0 ? (laba / hppEfektif) * 100 : null,

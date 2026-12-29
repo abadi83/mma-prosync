@@ -33,6 +33,7 @@ interface Toko {
   feeNominal?: number;
   targetMargin?: number;
   pajakPersen?: number;
+  operasionalPersen?: number;
 }
 
 const MP_WARNA: Record<string, string> = {
@@ -94,6 +95,7 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
       hpp: hppAktual || 0,
       targetMargin: toko.targetMargin || 0,
       pajakPersen: toko.pajakPersen || 0,
+      operasionalPersen: toko.operasionalPersen || 0,
     });
   };
 
@@ -167,6 +169,7 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                       <span className="text-slate-400"></span>
                       <span className="col-span-2 text-[9px] leading-relaxed text-slate-400">
                         potongan {l.feePersen}% = {rupiah(u.feePotonganPersen)} + biaya tetap {rupiah(u.feeTetap)}
+                        {u.operasionalPersen > 0 && <> − operasional {u.operasionalPersen}% {rupiah(u.biayaOperasional)}</>}
                       </span>
                     </>
                   );
