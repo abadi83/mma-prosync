@@ -74,7 +74,7 @@ export function SkuMpProductUpload({ tokoList }: { tokoList: Toko[] }) {
       const res = await fetch('/api/sku-mp-product-import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tokoMpId, rows }),
+        body: JSON.stringify({ tokoMpId, rows, namaFile: fileName }),
       });
       const data = await res.json();
       if (!res.ok) { setErr(data?.error || 'Gagal mengimpor.'); return; }

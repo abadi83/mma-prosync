@@ -38,7 +38,8 @@ export async function POST(request: Request) {
     const hasil = await importProdukMarketplace(
       rows.map(r => r.map((c: any) => String(c ?? ''))),
       tokoMpId,
-      payload.tokoId
+      payload.tokoId,
+      { namaFile: String(body?.namaFile || '').slice(0, 255), oleh: String(body?.oleh || (payload as any)?.username || '').slice(0, 255) }
     );
     return json({ success: true, hasil });
   } catch (err: any) {

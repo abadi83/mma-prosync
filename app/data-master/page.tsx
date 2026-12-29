@@ -11,6 +11,7 @@ import { FleetTab } from './FleetTab';
 import TaskHargaTab from '@/app/components/TaskHargaTab';
 
 import { SkuMpProductUpload } from './SkuMpProductUpload';
+import { SkuMpUploadRiwayat } from './SkuMpUploadRiwayat';
 import { useEffect } from 'react';
 
 type Tab = 'sku' | 'paketbesar' | 'konten' | 'supplier' | 'toko' | 'taskharga' | 'pelanggan' | 'fleet' | 'uploadmp';
@@ -57,7 +58,12 @@ export default function DataMasterPage() {
       </nav>
       <section className="rounded-3xl border border-brand-100 bg-gradient-to-br from-brand-50/70 to-white p-5 shadow-sm sm:p-6">
         {tab === 'sku' && <SkuTab />}
-        {tab === 'uploadmp' && <SkuMpProductUpload tokoList={tokoList} />}
+        {tab === 'uploadmp' && (
+          <div className="space-y-4">
+            <SkuMpProductUpload tokoList={tokoList} />
+            <SkuMpUploadRiwayat />
+          </div>
+        )}
         {tab === 'paketbesar' && <PaketBesarTab />}
         {tab === 'konten' && <KontenSkuTab />}
         {tab === 'supplier' && <SupplierTab />}

@@ -4,6 +4,7 @@ import { upsertListing } from './skuTokoListingService';
 import { parseProductRows, cocokkanSku } from '@/app/lib/skuMpProductImport';
 import { hitungListing } from '@/app/lib/skuTokoListing';
 import { simpanTidakCocok, hapusSudahCocok } from './skuMpTidakCocokService';
+import { catatUpload } from './skuMpUploadLogService';
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
 
@@ -44,11 +45,14 @@ export interface ImportResult {
  *
  * @param rows       baris mentah spreadsheet (baris 0 = header)
  * @param tokoMpId   id marketplace_toko tujuan
+ * @param tokoId     id pemilik (default: DEFAULT_TOKO)
+ * @param opsi       { namaFile, oleh } untuk riwayat upload
  */
 export async function importProdukMarketplace(
   rows: string[][],
   tokoMpId: string,
-  tokoId?: string
+  tokoId?: string,
+  opsi: { namaFile?: string; oleh?: string } = {}
 ): Promise<ImportResult> {
   const owner = tokoId || DEFAULT_TOKO;
 
@@ -175,7 +179,7 @@ export async function importProdukMarketplace(
     pesan.push(`Gagal menyimpan daftar SKU tidak cocok: ${err?.message || err}`);
   }
 
-  return {
+  const hasil: ImportResult = {
     tokoMpId,
     tokoNama: toko.nama,
     marketplace: toko.marketplace,
@@ -195,4 +199,39 @@ export async function importProdukMarketplace(
     detailTidakCocok: tidakCocok.slice(0, 50).map(i => ({ skuMp: i.skuMp, namaMp: i.namaMp, hargaReal: i.hargaReal })),
     pesan,
   };
+
+  // Catat riwayat upload (tidak boleh menggagalkan hasil impor).
+  try {
+    await catatUpload(
+      {
+        tokoMpId,
+        marketplace: toko.marketplace,
+        tokoNama: toko.nama,
+        namaFile: opsi.namaFile,
+        totalBaris: hasil.totalBaris,
+        cocok: hasil.cocok,
+        tersimpan: hasil.tersimpan,
+        tidakCocok: hasil.tidakCocok,
+        tersimpanTidakCocok: hasil.tersimpanTidakCocok,
+        dilewati: hasil.dilewati,
+        gagal: hasil.gagal,
+        viaInduk: hasil.viaInduk,
+        dilewatiVarian: hasil.dilewatiVarian,
+        rugi: hasil.rugi.length,
+        tanpaHpp: hasil.tanpaHpp,
+        barisHeader: hasil.barisHeader,
+        feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
+        feeNominal: toko.feeNominal || 0,
+        pajakPersen: toko.pajakPersen || 0,
+        operasionalPersen: toko.operasionalPersen || 0,
+        targetMargin: toko.targetMargin || 0,
+        oleh: opsi.oleh,
+      },
+      owner
+    );
+  } catch (err: any) {
+    pesan.push(`Gagal mencatat riwayat upload: ${err?.message || err}`);
+  }
+
+  return hasil;
 }
