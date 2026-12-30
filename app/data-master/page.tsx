@@ -12,6 +12,7 @@ import TaskHargaTab from '@/app/components/TaskHargaTab';
 
 import { SkuMpProductUpload } from './SkuMpProductUpload';
 import { SkuMpUploadRiwayat } from './SkuMpUploadRiwayat';
+import { SkuLaporanHarga } from './SkuLaporanHarga';
 import { useEffect } from 'react';
 
 type Tab = 'sku' | 'paketbesar' | 'konten' | 'supplier' | 'toko' | 'taskharga' | 'pelanggan' | 'fleet' | 'uploadmp';
@@ -62,6 +63,7 @@ export default function DataMasterPage() {
           <div className="space-y-4">
             <SkuMpProductUpload tokoList={tokoList} />
             <SkuMpUploadRiwayat />
+            <SkuLaporanHarga tokoList={tokoList} />
           </div>
         )}
         {tab === 'paketbesar' && <PaketBesarTab />}

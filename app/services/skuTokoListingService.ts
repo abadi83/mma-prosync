@@ -27,6 +27,10 @@ export interface SkuTokoListing {
   diskonNominal: number;
   /** 'upload' = dari file, 'manual' = ditetapkan user. */
   sumberHarga: string;
+  /** Target margin khusus SKU ini (null = ikut setelan toko). */
+  targetMarginOverride: number | null;
+  /** Target margin efektif yang dipakai (override ?? setelan toko). */
+  targetMarginEfektif: number;
 }
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
@@ -58,10 +62,17 @@ function mapRow(row: any): SkuTokoListing {
     diskonPersen: Number(row.diskon_persen || 0),
     diskonNominal: Number(row.diskon_nominal || 0),
     sumberHarga: row.sumber_harga || 'upload',
+    targetMarginOverride: row.target_margin_override === null || row.target_margin_override === undefined
+      ? null
+      : Number(row.target_margin_override),
+    targetMarginEfektif: row.target_margin_override !== null && row.target_margin_override !== undefined
+      ? Number(row.target_margin_override)
+      : Number(row.setelan_target_margin || 0),
   };
 }
 
-const SELECT_SQL = `SELECT l.*, t.nama AS toko_nama, t.marketplace
+const SELECT_SQL = `SELECT l.*, t.nama AS toko_nama, t.marketplace,
+       t.target_margin_persen AS setelan_target_margin
   FROM sku_toko_listing l
   JOIN marketplace_toko t ON t.id = l.toko_mp_id`;
 
@@ -346,6 +357,8 @@ export interface EditHargaInput {
   hargaManual?: number | null;
   diskonPersen?: number;
   diskonNominal?: number;
+  /** Target margin khusus SKU ini. null = ikut setelan toko. */
+  targetMarginOverride?: number | null;
 }
 
 /**
@@ -404,18 +417,27 @@ export async function editHargaListing(
     feePersen: (Number(existing.persen_fee) || 0) + (Number(existing.fee_lain) || 0),
     feeNominal: Number(existing.fee_nominal) || 0,
     hpp,
-    targetMargin: Number(existing.target_margin_persen) || 0,
+    // Target margin: override per SKU bila diisi, selain itu setelan toko.
+    targetMargin: data.targetMarginOverride !== undefined && data.targetMarginOverride !== null
+      ? Number(data.targetMarginOverride)
+      : (Number(existing.target_margin_persen) || 0),
     pajakPersen: Number(existing.pajak_persen) || 0,
     operasionalPersen: Number(existing.operasional_persen) || 0,
   });
+
+  // Kolom target_margin_override: null berarti kembali ke setelan toko.
+  const override = data.targetMarginOverride === undefined
+    ? (existing.target_margin_override === null ? null : Number(existing.target_margin_override))
+    : (data.targetMarginOverride === null ? null : Number(data.targetMarginOverride));
 
   await query(
     `UPDATE sku_toko_listing
         SET harga_manual = $1, diskon_persen = $2, diskon_nominal = $3,
             sumber_harga = $4, harga_setelah_diskon = $5,
             fee_persen = $6, fee_nominal = $7, hpp_snapshot = $8,
-            laba = $9, margin_persen = $10, updated_at = NOW()
-      WHERE id = $11 AND toko_id = $12`,
+            laba = $9, margin_persen = $10,
+            target_margin_override = $11, updated_at = NOW()
+      WHERE id = $12 AND toko_id = $13`,
     [
       data.hargaManual === undefined || data.hargaManual === null ? null : hargaDasar,
       persen, nominal,
@@ -423,6 +445,7 @@ export async function editHargaListing(
       hargaEfektif,
       hit.feePersen, hit.feeTotal, hit.hppEfektif,
       hit.laba, hit.marginPersen,
+      override,
       listingId, owner,
     ]
   );

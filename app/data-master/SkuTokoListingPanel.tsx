@@ -23,6 +23,8 @@ interface Listing {
   diskonPersen?: number;
   diskonNominal?: number;
   sumberHarga?: string;
+  targetMarginOverride?: number | null;
+  targetMarginEfektif?: number;
   /** Harga usulan dihitung di klien dari HPP + fee toko + target margin. */
   hargaUsulan?: number | null;
   selisih?: number | null;
@@ -67,7 +69,7 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
   const [err, setErr] = useState('');
   /** Listing yang sedang diedit + nilai form-nya. */
   const [editId, setEditId] = useState<string | null>(null);
-  const [form, setForm] = useState({ harga: '', diskonPersen: '', diskonNominal: '' });
+  const [form, setForm] = useState({ harga: '', diskonPersen: '', diskonNominal: '', targetMargin: '' });
   const [menyimpan, setMenyimpan] = useState(false);
 
   const load = useCallback(async () => {
@@ -95,6 +97,9 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
       harga: String(l.hargaManual ?? l.hargaReal ?? ''),
       diskonPersen: String(l.diskonPersen ?? 0),
       diskonNominal: String(l.diskonNominal ?? 0),
+      targetMargin: l.targetMarginOverride === null || l.targetMarginOverride === undefined
+        ? ''
+        : String(l.targetMarginOverride),
     });
   };
 
@@ -111,6 +116,7 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
           hargaManual: form.harga.trim() === '' ? null : Number(form.harga),
           diskonPersen: Number(form.diskonPersen) || 0,
           diskonNominal: Number(form.diskonNominal) || 0,
+          targetMarginOverride: form.targetMargin.trim() === '' ? null : Number(form.targetMargin),
         }),
       });
       const d = await res.json();
@@ -128,12 +134,16 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
   const analisa = (l: Listing, diskonUji: number) => {
     const toko = tokoList.find(t => t.id === l.tokoMpId);
     if (!toko) return null;
+    // Target margin: form (override) bila diisi, selain itu setelan toko.
+    const targetDipakai = form.targetMargin.trim() === ''
+      ? (toko.targetMargin || 0)
+      : Number(form.targetMargin) || 0;
     return analisisDiskon({
       hargaReal: l.hargaManual ?? l.hargaReal ?? 0,
       feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
       feeNominal: toko.feeNominal || 0,
       hpp: hppAktual || 0,
-      targetMargin: toko.targetMargin || 0,
+      targetMargin: targetDipakai,
       pajakPersen: toko.pajakPersen || 0,
       operasionalPersen: toko.operasionalPersen || 0,
       diskonUji,
@@ -217,6 +227,23 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                         onChange={e => setForm({ ...form, diskonNominal: e.target.value })}
                         placeholder="0" className="rounded border px-1.5 py-1 text-[11px]" />
                     </label>
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[9px] font-semibold text-slate-500">
+                        Target Margin % <span className="font-normal text-slate-400">(kosong = setelan toko)</span>
+                      </span>
+                      <input type="number" value={form.targetMargin}
+                        onChange={e => setForm({ ...form, targetMargin: e.target.value })}
+                        placeholder="ikut toko" className="rounded border px-1.5 py-1 text-[11px]" />
+                    </label>
+                    <div className="flex items-end">
+                      <span className="text-[9px] text-slate-500">
+                        {form.targetMargin.trim() === ''
+                          ? `Setelan toko: ${tokoList.find(t => t.id === l.tokoMpId)?.targetMargin ?? 0}%`
+                          : `Override: ${form.targetMargin}%`}
+                      </span>
+                    </div>
                   </div>
                   <div className="mt-1.5 flex items-center gap-2">
                     <button type="button" onClick={() => void simpanEdit()} disabled={menyimpan}

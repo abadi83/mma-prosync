@@ -104,6 +104,11 @@ export async function PUT(request: Request) {
           : Number(body.hargaManual),
         diskonPersen: body?.diskonPersen === undefined ? undefined : Number(body.diskonPersen),
         diskonNominal: body?.diskonNominal === undefined ? undefined : Number(body.diskonNominal),
+        targetMarginOverride: body?.targetMarginOverride === undefined
+          ? undefined
+          : (body.targetMarginOverride === null || body.targetMarginOverride === ''
+            ? null
+            : Number(body.targetMarginOverride)),
       },
       payload.tokoId
     );
