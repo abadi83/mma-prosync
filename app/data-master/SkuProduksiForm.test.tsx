@@ -193,4 +193,36 @@ describe('SkuProduksiForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /Simpan SKU Produksi/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('masih diperiksa');
   });
+
+  it('bahan Master SKU bisa DICARI dengan mengetik lalu dipilih', async () => {
+    const daftarSku = [
+      { id: 'b1', sku: 'KYU-TRIPLEX', nama: 'Kayu Triplex 3mm', hargaBaru: 85000 },
+      { id: 'b2', sku: 'SKR-10', nama: 'Sekrup 10mm', hargaBaru: 500 },
+      { id: 'b3', sku: 'CAT-HITAM', nama: 'Cat Hitam Doff', hargaBaru: 0 },
+    ];
+    stubFetch(url => url.includes('/api/sku-master')
+      ? { ok: true, json: async () => daftarSku }
+      : null);
+
+    render(<SkuProduksiForm tokoList={tokoList} onSelesai={vi.fn()} onBatal={vi.fn()} />);
+
+    // Baris "bahan master" default memakai pemilih yang bisa diketik.
+    const pencari = await screen.findByRole('combobox');
+    expect(pencari).toHaveAttribute('placeholder', 'Ketik kode / nama bahan…');
+
+    fireEvent.focus(pencari);
+    fireEvent.change(pencari, { target: { value: 'sekrup' } });
+
+    const opsi = screen.getAllByRole('option');
+    expect(opsi).toHaveLength(1);
+    expect(opsi[0]).toHaveTextContent('Sekrup 10mm');
+
+    fireEvent.mouseDown(opsi[0]);
+
+    // Harga satuan & nama terisi otomatis dari Master SKU, HPP ikut dihitung.
+    await waitFor(() => {
+      expect(screen.getAllByText('Rp 500').length).toBeGreaterThan(0);
+    });
+    expect(screen.getByText('Master (1)')).toBeInTheDocument();
+  });
 });

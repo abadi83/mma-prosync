@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { rupiah } from '@/app/lib/skuTokoListing';
 import { hitungHppProduksi, rekomendasiHargaProduksi } from '@/app/lib/skuProduksi';
+import { PilihBahanMaster } from './PilihBahanMaster';
 
 type Tipe = 'bahan_master' | 'bahan_manual' | 'jasa';
 
@@ -375,17 +376,21 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
               <div className="mt-1.5 grid gap-1.5 sm:grid-cols-12">
                 <div className="sm:col-span-6">
                   {b.tipe === 'bahan_master' ? (
-                    <select value={b.komponenSkuId}
-                      onChange={e => {
-                        const s = skuList.find(x => x.id === e.target.value);
-                        ubah(b.key, { komponenSkuId: e.target.value, komponenNama: s?.nama || '', hargaSatuan: s ? String(s.hargaBaru || '') : b.hargaSatuan });
-                      }}
-                      className="w-full rounded-lg border px-2 py-1 text-[11px]">
-                      <option value="">— Pilih bahan dari Master SKU —</option>
-                      {skuList.map(s => (
-                        <option key={s.id} value={s.id}>{s.sku} · {s.nama}{s.hargaBaru ? ` · Rp${s.hargaBaru.toLocaleString('id-ID')}` : ''}</option>
-                      ))}
-                    </select>
+                    <PilihBahanMaster
+                      opsi={skuList}
+                      value={b.komponenSkuId}
+                      label={b.komponenSkuId
+                        ? [skuList.find(x => x.id === b.komponenSkuId)?.sku, b.komponenNama]
+                            .filter(Boolean).join(' · ')
+                        : ''}
+                      onPilih={(id, item) =>
+                        ubah(b.key, {
+                          komponenSkuId: id,
+                          komponenNama: item ? item.nama : '',
+                          hargaSatuan: item ? String(item.hargaBaru || '') : b.hargaSatuan,
+                        })
+                      }
+                    />
                   ) : (
                     <input value={b.namaBebas} onChange={e => ubah(b.key, { namaBebas: e.target.value })}
                       placeholder={b.tipe === 'jasa' ? 'cth: Pengecatan / Pembuatan' : 'cth: Kayu Triplex 3mm'}

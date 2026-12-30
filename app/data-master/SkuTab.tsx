@@ -16,6 +16,7 @@ import { SkuTokoTayangRingkas } from './SkuTokoTayangRingkas';
 import { SkuMpTidakCocokPanel } from './SkuMpTidakCocokPanel';
 import { SkuHppAlertPanel } from './SkuHppAlertPanel';
 import SkuTableScroll from './SkuTableScroll';
+import { BadgeProduksi } from './BadgeProduksi';
 
 /* ── helper: ekstrak marketplace dari status upload ── */
 function extractMarketplaces(status: string): { name: string; color: string }[] {
@@ -689,7 +690,22 @@ export function SkuTab() {
       <SkuMpTidakCocokPanel />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-lg font-bold text-slate-800 sm:text-xl">📦 Master SKU</h2><p className="text-sm text-slate-500">{filtered.length} dari {skus.length} SKU{tanpaHppCount > 0 && <span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">⚠️ {tanpaHppCount} tanpa HPP</span>}</p></div>
+        <div><h2 className="text-lg font-bold text-slate-800 sm:text-xl">📦 Master SKU</h2>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
+            <span>{filtered.length} dari {skus.length} SKU</span>
+            {tanpaHppCount > 0 && <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">⚠️ {tanpaHppCount} tanpa HPP</span>}
+            {produksiCount > 0 && (
+              <button
+                type="button"
+                onClick={() => { setTipeFilter(tipeFilter === 'produksi' ? 'semua' : 'produksi'); setPage(1); }}
+                className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold transition ${tipeFilter === 'produksi' ? 'bg-violet-600 text-white' : 'bg-violet-100 text-violet-700 hover:bg-violet-200'}`}
+                title={tipeFilter === 'produksi' ? 'Tampilkan semua tipe SKU' : 'Tampilkan hanya SKU produksi'}
+              >
+                🔧 {produksiCount} SKU produksi
+              </button>
+            )}
+          </div>
+        </div>
         <div className="flex gap-2 flex-wrap">
           <input type="text" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="🔍 Cari SKU / Nama..." className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none sm:max-w-[180px]" />
           <select aria-label="Urutan SKU" value={urutan} onChange={e => { setUrutan(e.target.value); setPage(1); }} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600">
@@ -973,10 +989,10 @@ export function SkuTab() {
 
       {/* ── Tabel utama ── */}
       <SkuTableScroll>
-        <table className="w-full table-fixed text-left text-xs" style={{ minWidth: '1330px' }}>
+        <table className="w-full table-fixed text-left text-xs" style={{ minWidth: '1340px' }}>
           <thead><tr className="bg-brand-50 text-[11px] uppercase text-brand-500">
             <th className="px-1.5 py-2 font-semibold w-[80px]">SKU</th>
-            <th className="px-1.5 py-2 font-semibold w-[180px]">Nama</th>
+            <th className="px-1.5 py-2 font-semibold w-[190px]">Nama</th>
             <th className="px-1.5 py-2 font-semibold w-[44px]">Gr.</th>
             <th className="px-1.5 py-2 font-semibold w-[70px]">Kategori</th>
             <th className="px-1.5 py-2 font-semibold w-[70px]">Induk</th>
@@ -1003,8 +1019,11 @@ export function SkuTab() {
                 onMouseMove={e => { const src = gambarMap[item.sku]; if (src) setHoverImg({ src, nama: item.nama, x: e.clientX, y: e.clientY }); }}
                 onMouseLeave={() => setHoverImg(null)}
               >
-                <td className="px-1.5 py-1.5 font-mono text-[11px] text-brand-700 truncate" title={item.sku}>{item.sku}{item.skuProduksi && <span className="ml-0.5" title={`SKU produksi — HPP ${(item.hppProduksi || 0).toLocaleString('id-ID')}`}>🔧</span>}{gambarMap[item.sku] && <span className="ml-0.5" title="Ada foto — arahkan kursor untuk preview">📷</span>}{item.videoKonten && <span className="ml-0.5" title="Sudah ada video konten">🎬</span>}</td>
-                <td className="px-1.5 py-1.5 truncate text-[11px] font-medium text-slate-800" title={item.nama}>{item.nama}</td>
+                <td className="px-1.5 py-1.5 font-mono text-[11px] text-brand-700 truncate" title={item.sku}>{item.sku}{item.skuProduksi && <span className="ml-0.5"><BadgeProduksi hpp={item.hppProduksi} ringkas /></span>}{gambarMap[item.sku] && <span className="ml-0.5" title="Ada foto — arahkan kursor untuk preview">📷</span>}{item.videoKonten && <span className="ml-0.5" title="Sudah ada video konten">🎬</span>}</td>
+                <td className="px-1.5 py-1.5 truncate text-[11px] font-medium text-slate-800" title={item.nama}>
+                  <div className="truncate">{item.nama}</div>
+                  {item.skuProduksi && <BadgeProduksi hpp={item.hppProduksi} />}
+                </td>
                 <td className="px-1.5 py-1.5"><span className={`rounded-full px-1 py-0.5 text-[10px] font-semibold ${item.grade === 'A' ? 'bg-emerald-100 text-emerald-700' : item.grade === 'B' ? 'bg-amber-100 text-amber-700' : item.grade === 'C' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{item.grade || '-'}</span></td>
                 <td className="px-1.5 py-1.5 text-[10px] text-slate-600 truncate" title={item.kategori}>{item.kategori || '-'}</td>
                 <td className="px-1.5 py-1.5">{(() => { const r = relasiInduk.get(item.sku); if (!r || r.status === 'mandiri') return <span className="text-slate-300">-</span>; if (r.status === 'varian') return <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700" title={`Menginduk ke SKU ${r.parent}`}>🔗 {r.parent}</span>; return <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700" title="SKU induk — punya varian yang berbagi stok">👑 Induk</span>; })()}</td>

@@ -12,6 +12,18 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.8.0 — SKU Produksi mudah dikenali & bahan bisa dicari
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+- **Badge 🔧 Produksi di Daftar SKU** — SKU hasil rakitan kini punya label ungu "🔧 Produksi" di bawah namanya, bukan lagi emoji kecil di kolom kode, sehingga langsung terlihat bedanya dengan SKU biasa. Arahkan kursor ke badge untuk melihat HPP hasil hitung komponen.
+- Header **Master SKU** menampilkan tombol ringkas **"🔧 N SKU produksi"** yang langsung menyaring daftar ke SKU produksi saat diklik (klik lagi untuk kembali ke semua tipe).
+- **Pemilihan bahan Master SKU kini bisa dicari dengan mengetik** — bukan lagi dropdown panjang berisi ribuan SKU. Ketik kode atau nama bahan (mis. `kayu` atau `SKR`), semua kata harus cocok, lalu pilih dengan klik atau Enter. Navigasi ↑/↓ untuk berpindah, Esc untuk menutup, dan tombol ✕ untuk mengosongkan pilihan.
+- Harga satuan & nama bahan tetap terisi otomatis dari Master SKU saat bahan dipilih, jadi HPP produksi langsung ikut terhitung.
+
+<!-- key: rilis-1-8-0-sku-produksi-badge-cari-bahan -->
+
 ## 1.7.1 — Edit SKU Produksi benar-benar tersimpan
 
 **Tipe:** perbaikan
