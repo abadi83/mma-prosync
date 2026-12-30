@@ -134,6 +134,27 @@ describe('SkuProduksiForm', () => {
     expect(dipakai.some(u => u.includes('/api/sku-master?cek=sku-1'))).toBe(true);
   });
 
+  it('mengubah SKU existing tanpa membuat SKU baru atau menimpa harga beli secara default', async () => {
+    const fn = stubFetch((url, init) => {
+      if (url.includes('/api/sku-master?cek=')) return { ok: true, json: async () => ({ id: 'sku-1', sku: 'LM-1', nama: 'Lemari', satuan: 'pcs', hargaJual: 0 }) };
+      if (url.includes('/api/sku-komponen?')) return { ok: true, json: async () => ({ komponen: [] }) };
+      if (init?.method === 'PUT') return { ok: true, json: async () => ({ success: true }) };
+      if (url === '/api/sku-komponen' && init?.method === 'POST') return { ok: true, json: async () => ({ totalHpp: 5000, rekomendasi: [] }) };
+      return null;
+    });
+    render(<SkuProduksiForm tokoList={tokoList} editId="sku-1" dariExisting onSelesai={vi.fn()} onBatal={vi.fn()} />);
+    await waitFor(() => expect(screen.getByPlaceholderText('cth: LM-WASTAFEL')).toHaveValue('LM-1'));
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    fireEvent.change(screen.getByPlaceholderText('Biaya (Rp)'), { target: { value: '5000' } });
+    await waitFor(() => expect(screen.queryByText(/Memeriksa kode/)).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Perubahan/ }));
+    await screen.findByText('✏️ Perubahan SKU Produksi Tersimpan');
+    const calls = fn.mock.calls as [any, RequestInit | undefined][];
+    expect(calls.some(([url, init]) => url === '/api/sku-master' && init?.method === 'POST')).toBe(false);
+    const request = calls.find(([url, init]) => url === '/api/sku-komponen' && init?.method === 'POST');
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ skuOlahanId: 'sku-1', terapkanHpp: false });
+  });
+
   it('menampilkan pesan bila SKU yang diubah tidak bisa dimuat', async () => {
     stubFetch((url) => {
       if (url.includes('/api/sku-master?cek=')) {

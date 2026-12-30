@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { rupiah } from '@/app/lib/skuTokoListing';
 import { SkuProduksiForm } from './SkuProduksiForm';
+import { PilihBahanMaster, OpsiBahan } from './PilihBahanMaster';
 
 interface Toko {
   id: string; nama: string; marketplace: string;
@@ -40,6 +41,25 @@ export function SkuProduksiTab({ tokoList }: { tokoList: Toko[] }) {
   /** SKU yang sedang dikonfirmasi untuk dihapus. */
   const [hapusId, setHapusId] = useState<string | null>(null);
   const [menghapus, setMenghapus] = useState(false);
+  const [pilihExisting, setPilihExisting] = useState(false);
+  const [skuExisting, setSkuExisting] = useState<OpsiBahan[]>([]);
+  const [loadingExisting, setLoadingExisting] = useState(false);
+  const [existingId, setExistingId] = useState<string | null>(null);
+
+  const bukaExisting = async () => {
+    setPilihExisting(true); setLoadingExisting(true); setErr('');
+    try {
+      const res = await fetch('/api/sku-master');
+      if (!res.ok) throw new Error('gagal');
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error('gagal');
+      setSkuExisting(data.filter((item: OpsiBahan & { skuProduksi?: boolean }) => !item.skuProduksi));
+    } catch {
+      setSkuExisting([]); setErr('Gagal memuat daftar SKU existing. Coba lagi.');
+    } finally {
+      setLoadingExisting(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true); setErr('');
@@ -81,8 +101,9 @@ export function SkuProduksiTab({ tokoList }: { tokoList: Toko[] }) {
     return <SkuProduksiForm
       tokoList={tokoList}
       editId={editId}
-      onSelesai={() => { setMode('daftar'); setEditId(null); void load(); }}
-      onBatal={() => { setMode('daftar'); setEditId(null); }} />;
+      dariExisting={Boolean(existingId)}
+      onSelesai={() => { setMode('daftar'); setEditId(null); setExistingId(null); void load(); }}
+      onBatal={() => { setMode('daftar'); setEditId(null); setExistingId(null); }} />;
   }
 
   return (
@@ -96,12 +117,23 @@ export function SkuProduksiTab({ tokoList }: { tokoList: Toko[] }) {
           </p>
         </div>
         <div className="flex gap-2">
+          <button onClick={() => void bukaExisting()} className="rounded-xl bg-violet-100 px-3 py-1.5 text-sm font-semibold text-violet-700 hover:bg-violet-200">Pilih SKU Existing</button>
           <button onClick={() => { setEditId(null); setMode('form'); }} className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700">+ Tambah SKU Produksi</button>
           <button onClick={() => void load()} className="rounded-xl bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-200">⟳</button>
         </div>
       </div>
 
       {err && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{err}</p>}
+      {pilihExisting && (
+        <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50 p-3">
+          <p className="mb-2 text-sm font-semibold text-violet-800">Cari SKU existing untuk dijadikan SKU Produksi</p>
+          {loadingExisting ? <p className="text-sm text-slate-500">Memuat SKU…</p> : (
+            <PilihBahanMaster opsi={skuExisting} value="" label="" placeholder="Ketik kode / nama SKU…"
+              onPilih={(id) => { if (id) { setExistingId(id); setEditId(id); setPilihExisting(false); setMode('form'); } }} />
+          )}
+          <button type="button" onClick={() => setPilihExisting(false)} className="mt-2 text-xs font-semibold text-slate-600">Batal</button>
+        </div>
+      )}
 
       {loading ? (
         <p className="mt-4 text-center text-sm text-slate-400">⏳ Memuat…</p>

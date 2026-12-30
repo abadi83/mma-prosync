@@ -40,8 +40,9 @@ const buatBaris = (tipe: Tipe = 'bahan_master'): Baris => ({
 /**
  * Form tambah SKU Produksi: identitas + komponen + jasa + rekomendasi harga.
  */
-export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
+export function SkuProduksiForm({ tokoList, editId, dariExisting = false, onSelesai, onBatal }: {
   tokoList: Toko[];
+  dariExisting?: boolean;
   /** Bila diisi, form berjalan dalam mode EDIT untuk SKU produksi ini. */
   editId?: string | null;
   onSelesai: () => void;
@@ -57,6 +58,7 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
   /** TRUE selama cek-duplikat belum selesai (mencegah simpan dengan hasil usang). */
   const [cekProses, setCekProses] = useState(false);
   const [hargaJual, setHargaJual] = useState('');
+  const [terapkanHpp, setTerapkanHpp] = useState(!dariExisting);
   const [err, setErr] = useState('');
   const [proses, setProses] = useState(false);
   const [hasil, setHasil] = useState<any>(null);
@@ -235,7 +237,7 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
               hargaSatuan: Number(b.hargaSatuan) || 0,
               satuan: b.tipe === 'jasa' ? 'jasa' : satuan,
             })),
-          terapkanHpp: true,
+          terapkanHpp,
           hargaJual: Number(hargaJual) > 0 ? Number(hargaJual) : undefined,
         }),
       });
@@ -377,7 +379,7 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
                 <div className="sm:col-span-6">
                   {b.tipe === 'bahan_master' ? (
                     <PilihBahanMaster
-                      opsi={skuList}
+                      opsi={skuList.filter(item => item.id !== editId)}
                       value={b.komponenSkuId}
                       label={b.komponenSkuId
                         ? [skuList.find(x => x.id === b.komponenSkuId)?.sku, b.komponenNama]
@@ -457,6 +459,12 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
         </div>
       )}
 
+      {dariExisting && (
+        <label className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+          <input type="checkbox" checked={terapkanHpp} onChange={e => setTerapkanHpp(e.target.checked)} />
+          <span>Terapkan HPP produksi sebagai harga beli SKU. Jika tidak dicentang, harga beli lama tetap dipertahankan.</span>
+        </label>
+      )}
       <div className="flex justify-end gap-2">
         <button onClick={onBatal} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600">Batal</button>
         <button onClick={() => void simpan()} disabled={proses}
