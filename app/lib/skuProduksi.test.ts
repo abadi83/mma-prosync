@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { hitungHppProduksi, rekomendasiHargaProduksi, hashKomponen, normalisasiKomponen } = require('./skuProduksi');
+const {
+  hitungHppProduksi, rekomendasiHargaProduksi, hashKomponen, normalisasiKomponen,
+  akarSku, saranKodeSku, escapeLike,
+} = require('./skuProduksi');
 
 describe('hitungHppProduksi — HPP dari komponen + jasa', () => {
   it('menjumlahkan bahan master, bahan manual, dan jasa', () => {
@@ -63,6 +66,7 @@ describe('hitungHppProduksi — HPP dari komponen + jasa', () => {
     expect(hitungHppProduksi(null).totalHpp).toBe(0);
     expect(hitungHppProduksi(undefined).valid).toBe(false);
   });
+});
 
 describe('normalisasiKomponen', () => {
   it('menerima nama snake_case maupun camelCase', () => {
@@ -161,4 +165,53 @@ describe('hashKomponen — deteksi perubahan HPP bahan', () => {
   });
 });
 
+describe('akarSku & saranKodeSku — saran kode unik saat bentrok', () => {
+  it('membuang satu suffix varian', () => {
+    expect(akarSku('LEMARI-RAKIT')).toBe('LEMARI');
+    expect(akarSku('LEMARI-COATING')).toBe('LEMARI');
+    expect(akarSku('LEMARI')).toBe('LEMARI');
+  });
+
+  it('membuang suffix yang menumpuk', () => {
+    expect(akarSku('LEMARI-RAKIT-COATING')).toBe('LEMARI');
+    expect(akarSku('LEMARI-SET-ASSY-COV')).toBe('LEMARI');
+  });
+
+  it('tidak menghasilkan saran yang menumpuk suffix lama', () => {
+    const saran = saranKodeSku('LEMARI-RAKIT', () => false);
+    expect(saran).toContain('LEMARI-COATING');
+    expect(saran.every((s: string) => !s.includes('-RAKIT-COATING'))).toBe(true);
+  });
+
+  it('melewati kode yang sudah terpakai', () => {
+    const terpakai = new Set(['LEMARI-COATING', 'LEMARI-RAKIT']);
+    const saran = saranKodeSku('LEMARI', (c: string) => terpakai.has(c));
+    expect(saran).not.toContain('LEMARI-COATING');
+    expect(saran).not.toContain('LEMARI-RAKIT');
+    expect(saran[0]).toBe('LEMARI-SET');
+  });
+
+  it('membatasi jumlah saran', () => {
+    expect(saranKodeSku('X', () => false).length).toBe(3);
+    expect(saranKodeSku('X', () => true)).toHaveLength(0);
+  });
+
+  it('tidak menyarankan kode yang sama dengan input', () => {
+    expect(saranKodeSku('LEMARI-COATING', () => false)).not.toContain('LEMARI-COATING');
+  });
+
+  it('input kosong -> tanpa saran', () => {
+    expect(saranKodeSku('', () => false)).toHaveLength(0);
+  });
+});
+
+describe('escapeLike — wildcard LIKE tidak dianggap pola', () => {
+  it('escape % dan _', () => {
+    expect(escapeLike('AB%1')).toBe('AB\\%1');
+    expect(escapeLike('AB_1')).toBe('AB\\_1');
+  });
+
+  it('kode biasa tidak berubah', () => {
+    expect(escapeLike('LM-WASTAFEL-01')).toBe('LM-WASTAFEL-01');
+  });
 });

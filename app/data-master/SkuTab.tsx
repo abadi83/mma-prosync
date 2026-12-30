@@ -110,6 +110,8 @@ export function SkuTab() {
   const [hppFilter, setHppFilter] = useState<'semua' | 'tanpa-hpp' | 'tanpa-hj'>('semua');
   /** Filter berbasis data marketplace yang di-upload. */
   const [mpFilter, setMpFilter] = useState<'semua' | 'mp-rugi' | 'mp-tanpa' | 'mp-ada'>('semua');
+  /** Filter tipe SKU: biasa / produksi / dipakai sebagai bahan. */
+  const [tipeFilter, setTipeFilter] = useState<'semua' | 'produksi' | 'biasa'>('semua');
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -322,13 +324,19 @@ export function SkuTab() {
         return true;
       });
     }
+    // Filter tipe SKU: produksi vs biasa.
+    if (tipeFilter === 'produksi') list = list.filter(i => i.skuProduksi === true);
+    if (tipeFilter === 'biasa') list = list.filter(i => i.skuProduksi !== true);
+
     const timestamp = (i: SkuItem) => Date.parse(i.createdAt || '') || 0;
     return [...list].sort((a, b) =>
       (urutan === 'terbaru' ? timestamp(b) - timestamp(a) : 0) || a.nama.localeCompare(b.nama) || a.sku.localeCompare(b.sku));
-  }, [skus, search, hppFilter, relasiFilter, relasiInduk, urutan, mpFilter, mpHarga]);
+  }, [skus, search, hppFilter, relasiFilter, relasiInduk, urutan, mpFilter, mpHarga, tipeFilter]);
 
   // ⚠️ Jumlah SKU yang belum punya HPP (Harga Beli/Baru) — biar user/pegawai tahu harus ngelengkapi apa
   const tanpaHppCount = useMemo(() => skus.filter(s => !s.hargaBaru || s.hargaBaru <= 0).length, [skus]);
+  /** Jumlah SKU produksi untuk badge ringkas di header. */
+  const produksiCount = useMemo(() => skus.filter(s => s.skuProduksi === true).length, [skus]);
 
   // ⚡ Pagination: jangan render 4700+ baris sekaligus (penyebab lambat)
   const PAGE_SIZE = 50;
@@ -700,6 +708,11 @@ export function SkuTab() {
             <option value="mp-tanpa">⬜ Belum ada di Marketplace</option>
             <option value="mp-rugi">🔴 Laba MP Rugi</option>
           </select>
+          <select aria-label="Filter tipe SKU" value={tipeFilter} onChange={e => { setTipeFilter(e.target.value as typeof tipeFilter); setPage(1); }} className="rounded-xl border border-amber-200 bg-white px-2 py-1.5 text-xs font-semibold text-amber-700 focus:border-amber-500 focus:outline-none" title="Filter berdasarkan tipe SKU">
+            <option value="semua">Semua Tipe SKU</option>
+            <option value="produksi">🔧 SKU Produksi</option>
+            <option value="biasa">📦 SKU Biasa</option>
+          </select>
           <select value={hppFilter} onChange={e => { setHppFilter(e.target.value as 'semua' | 'tanpa-hpp' | 'tanpa-hj'); setPage(1); }} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 focus:border-brand-500 focus:outline-none" title="Filter Harga">
             <option value="semua">Semua Harga</option>
             <option value="tanpa-hpp">⚠️ Tanpa HPP (Harga Beli)</option>
@@ -990,7 +1003,7 @@ export function SkuTab() {
                 onMouseMove={e => { const src = gambarMap[item.sku]; if (src) setHoverImg({ src, nama: item.nama, x: e.clientX, y: e.clientY }); }}
                 onMouseLeave={() => setHoverImg(null)}
               >
-                <td className="px-1.5 py-1.5 font-mono text-[11px] text-brand-700 truncate" title={item.sku}>{item.sku}{gambarMap[item.sku] && <span className="ml-0.5" title="Ada foto — arahkan kursor untuk preview">📷</span>}{item.videoKonten && <span className="ml-0.5" title="Sudah ada video konten">🎬</span>}</td>
+                <td className="px-1.5 py-1.5 font-mono text-[11px] text-brand-700 truncate" title={item.sku}>{item.sku}{item.skuProduksi && <span className="ml-0.5" title={`SKU produksi — HPP ${(item.hppProduksi || 0).toLocaleString('id-ID')}`}>🔧</span>}{gambarMap[item.sku] && <span className="ml-0.5" title="Ada foto — arahkan kursor untuk preview">📷</span>}{item.videoKonten && <span className="ml-0.5" title="Sudah ada video konten">🎬</span>}</td>
                 <td className="px-1.5 py-1.5 truncate text-[11px] font-medium text-slate-800" title={item.nama}>{item.nama}</td>
                 <td className="px-1.5 py-1.5"><span className={`rounded-full px-1 py-0.5 text-[10px] font-semibold ${item.grade === 'A' ? 'bg-emerald-100 text-emerald-700' : item.grade === 'B' ? 'bg-amber-100 text-amber-700' : item.grade === 'C' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{item.grade || '-'}</span></td>
                 <td className="px-1.5 py-1.5 text-[10px] text-slate-600 truncate" title={item.kategori}>{item.kategori || '-'}</td>

@@ -12,6 +12,24 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.7.0 — SKU Produksi siap dipakai
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+Tab **🔧 SKU Produksi** di Data Master kini berfungsi penuh: produk rakitan dihitung HPP-nya dari komponen bahan (Master SKU atau bahan manual) ditambah biaya jasa, lalu direkomendasikan harga jual per toko marketplace sesuai setelan fee & target margin.
+
+- Form SKU Produksi bisa dibuka, disimpan, dan diubah — sebelumnya form tidak pernah tampil sehingga data tidak bisa dibuat sama sekali.
+- Membuat SKU produksi tidak lagi berisiko menimpa SKU lama: kode yang sudah dipakai ditolak (HTTP 409), bukan di-upsert. Ini mencegah harga jual dan stok SKU lama terhapus menjadi 0.
+- Hapus SKU produksi kini benar untuk semua toko (sebelumnya hanya berhasil pada toko default), lengkap dengan dialog konfirmasi.
+- SKU yang masih dipakai sebagai bahan SKU produksi lain tidak bisa dihapus — HPP produksi tetap punya acuan harga.
+- Badge ⚠️ menandai SKU produksi yang HPP-nya perlu ditinjau karena harga atau jumlah bahan berubah sejak terakhir dihitung (dideteksi lewat `komponen_hash`).
+- Saran kode alternatif saat kode SKU bentrok tidak lagi menumpuk suffix (mis. `X-RAKIT` tidak lagi menghasilkan `X-RAKIT-COATING`), dan karakter `%` / `_` pada kode tidak lagi diperlakukan sebagai wildcard pencarian.
+- Tab **SKU** menampilkan badge 🔧 beserta HPP produksi dan menyediakan filter tipe SKU (Produksi / Biasa).
+- Migrasi `049_create_sku_komponen.sql` dan `050_add_sku_produksi_kolom.sql` menambah tabel komponen serta kolom `sku_produksi`, `hpp_produksi`, dan `komponen_hash`.
+
+<!-- key: rilis-1-7-0-sku-produksi -->
+
 ## 1.5.0 — History Aplikasi tercatat otomatis
 
 **Tipe:** fitur

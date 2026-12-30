@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { rupiah } from '@/app/lib/skuTokoListing';
 import { hitungHppProduksi, rekomendasiHargaProduksi } from '@/app/lib/skuProduksi';
 
@@ -39,8 +39,10 @@ const buatBaris = (tipe: Tipe = 'bahan_master'): Baris => ({
 /**
  * Form tambah SKU Produksi: identitas + komponen + jasa + rekomendasi harga.
  */
-export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
+export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
   tokoList: Toko[];
+  /** Bila diisi, form berjalan dalam mode EDIT untuk SKU produksi ini. */
+  editId?: string | null;
   onSelesai: () => void;
   onBatal: () => void;
 }) {
@@ -63,6 +65,42 @@ export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
       .then(d => setSkuList(Array.isArray(d) ? d : []))
       .catch(() => setSkuList([]));
   }, []);
+
+  // Mode EDIT: muat SKU + komponen yang sudah tersimpan
+  useEffect(() => {
+    if (!editId) return;
+    fetch(`/api/sku-komponen?skuOlahanId=${encodeURIComponent(editId)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!d) return;
+        const komp = Array.isArray(d.komponen) ? d.komponen : [];
+        if (komp.length > 0) {
+          setBaris(komp.map((k: any) => ({
+            key: `e-${k.id}`,
+            tipe: k.tipe,
+            komponenSkuId: k.komponenSkuId || '',
+            komponenNama: k.komponenNama || '',
+            namaBebas: k.namaBebas || '',
+            qty: String(k.qty ?? 1),
+            hargaSatuan: String(k.hargaSatuan ?? ''),
+          })));
+        }
+      })
+      .catch(() => {});
+    // Data identitas SKU
+    fetch('/api/sku-master')
+      .then(r => (r.ok ? r.json() : []))
+      .then((list: any[]) => {
+        const s = Array.isArray(list) ? list.find(x => x.id === editId) : null;
+        if (!s) return;
+        setSku(s.sku || '');
+        setNama(s.nama || '');
+        setKategori(s.kategori || '');
+        setSatuan(s.satuan || 'pcs');
+        setHargaJual(s.hargaJual ? String(s.hargaJual) : '');
+      })
+      .catch(() => {});
+  }, [editId]);
 
   // Cek duplikat saat SKU diketik (debounce sederhana)
   useEffect(() => {
@@ -104,34 +142,68 @@ export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
     return { toko: t, ...r };
   }), [tokoList, hit.totalHpp]);
 
-  return null;
+  /** Status cek duplikat yang aman dipakai di JSX (null = belum dicek). */
+  const statusCek = useMemo(() => {
+    if (!cek) return null;
+    const konflik = cek.tersedia === false;
+    return {
+      tersedia: cek.tersedia === true,
+      konflik,
+      konflikSku: cek.konflik?.sku || '',
+      konflikNama: cek.konflik?.nama || '',
+      saran: Array.isArray(cek.saran) ? cek.saran : [],
+      mirip: Array.isArray(cek.mirip) ? cek.mirip : [],
+    };
+  }, [cek]);
 
   /** Simpan SKU produksi + komponen + (opsional) harga jual. */
   const simpan = async () => {
     setErr('');
     if (!sku.trim() || !nama.trim()) { setErr('SKU dan Nama wajib diisi.'); return; }
-    if (cek && !cek.tersedia) { setErr(`SKU "${sku}" sudah dipakai. Pakai kode lain atau saran yang tersedia.`); return; }
+    // Cek duplikat hanya untuk SKU BARU. Mode edit tidak dihalangi karena kode itu
+    // memang milik SKU yang sedang diubah.
+    if (!editId && statusCek?.konflik) {
+      setErr(`SKU "${sku.trim()}" sudah dipakai. Pakai kode lain atau saran yang tersedia.`);
+      return;
+    }
     if (hit.totalHpp <= 0) { setErr('Isi minimal satu komponen atau biaya jasa dengan harga.'); return; }
 
     setProses(true);
     try {
-      // 1. Buat SKU di master (produksi)
-      const resSku = await fetch('/api/sku-master', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sku: sku.trim(), nama: nama.trim(), kategori, satuan,
-          grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '',
-          supplier: '', hargaModalLama: 0, hargaBaru: 0, hargaJual: 0,
-          diskonPersen: 0, hargaDiskon: 0, minStok: 0, aktif: 1,
-          videoKonten: false, gambarToko: '', paketBesar: false,
-          parentSku: '', tipeStok: 'mandiri',
-        }),
-      });
-      const dataSku = await resSku.json();
-      if (!resSku.ok) { setErr(dataSku?.error || 'Gagal membuat SKU.'); return; }
-      const skuId = dataSku?.item?.id;
-      if (!skuId) { setErr('SKU tersimpan tetapi id tidak ditemukan.'); return; }
+      let skuId = editId || '';
+
+      if (!skuId) {
+        // 1a. Buat SKU baru di master. buatBaru=true mencegah upsert menimpa SKU lama.
+        const resSku = await fetch('/api/sku-master', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sku: sku.trim(), nama: nama.trim(), kategori, satuan,
+            grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '',
+            supplier: '', hargaModalLama: 0, hargaBaru: 0, hargaJual: 0,
+            diskonPersen: 0, hargaDiskon: 0, minStok: 0, aktif: 1,
+            videoKonten: false, gambarToko: '', paketBesar: false,
+            parentSku: '', tipeStok: 'mandiri',
+            buatBaru: true,
+          }),
+        });
+        const dataSku = await resSku.json().catch(() => ({}));
+        if (!resSku.ok) { setErr(dataSku?.error || 'Gagal membuat SKU.'); return; }
+        skuId = dataSku?.item?.id;
+        if (!skuId) { setErr('SKU tersimpan tetapi id tidak ditemukan.'); return; }
+      } else {
+        // 1b. Mode edit: perbarui identitas SKU
+        const resSku = await fetch('/api/sku-master', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: skuId, sku: sku.trim(), nama: nama.trim(), kategori, satuan }),
+        });
+        if (!resSku.ok) {
+          const e = await resSku.json().catch(() => ({}));
+          setErr(e?.error || 'Gagal memperbarui SKU.');
+          return;
+        }
+      }
 
       // 2. Simpan komponen + terapkan HPP
       const resKomp = await fetch('/api/sku-komponen', {
@@ -147,16 +219,22 @@ export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
               namaBebas: b.tipe === 'bahan_master' ? '' : b.namaBebas,
               qty: b.tipe === 'jasa' ? 1 : Number(b.qty) || 0,
               hargaSatuan: Number(b.hargaSatuan) || 0,
-              satuan,
+              satuan: b.tipe === 'jasa' ? 'jasa' : satuan,
             })),
           terapkanHpp: true,
           hargaJual: Number(hargaJual) > 0 ? Number(hargaJual) : undefined,
         }),
       });
-      const dataKomp = await resKomp.json();
+      const dataKomp = await resKomp.json().catch(() => ({}));
       if (!resKomp.ok) { setErr(dataKomp?.error || 'SKU dibuat, tetapi komponen gagal disimpan.'); return; }
 
-      setHasil({ sku: sku.trim(), nama: nama.trim(), ...dataKomp });
+      setHasil({
+        sku: sku.trim(),
+        nama: nama.trim(),
+        totalHpp: dataKomp?.totalHpp ?? hit.totalHpp,
+        rekomendasi: Array.isArray(dataKomp?.rekomendasi) ? dataKomp.rekomendasi : [],
+        edit: Boolean(editId),
+      });
     } catch {
       setErr('Gagal menyimpan. Coba lagi.');
     } finally {
@@ -167,23 +245,33 @@ export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
   if (hasil) {
     return (
       <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
-        <p className="text-lg font-bold text-emerald-800">âœ… SKU Produksi Tersimpan</p>
+        <p className="text-lg font-bold text-emerald-800">
+          {hasil.edit ? '✏️ Perubahan SKU Produksi Tersimpan' : '✅ SKU Produksi Tersimpan'}
+        </p>
         <p className="mt-1 text-sm text-emerald-700">
-          <strong>{hasil.nama}</strong> ({hasil.sku}) â€” HPP {rupiah(hasil.totalHpp)}
+          <strong>{hasil.nama}</strong> ({hasil.sku}) — HPP {rupiah(hasil.totalHpp)}
         </p>
         <div className="mt-3 space-y-1 rounded-xl bg-white p-3 text-xs">
           <p className="font-semibold text-slate-700">Rekomendasi harga jual:</p>
+          {(hasil.rekomendasi || []).length === 0 && (
+            <p className="text-[11px] text-slate-400">
+              Belum ada toko marketplace dengan target margin — setel target margin di menu Toko untuk melihat rekomendasi.
+            </p>
+          )}
           {(hasil.rekomendasi || []).map((r: any) => (
             <div key={r.tokoMpId} className="flex flex-wrap items-center gap-2 border-b border-slate-100 py-1 last:border-0">
-              <span className="font-semibold text-slate-700">{r.marketplace} â€” {r.tokoNama}</span>
+              <span className="font-semibold text-slate-700">{r.marketplace} — {r.tokoNama}</span>
               <span className="ml-auto font-semibold text-brand-700">{r.hargaJual !== null ? rupiah(r.hargaJual) : '-'}</span>
-              {r.margin !== null && <span className="text-emerald-600">margin {r.margin.toFixed(1)}%</span>}
+              {r.margin !== null && r.margin !== undefined && <span className="text-emerald-600">margin {Number(r.margin).toFixed(1)}%</span>}
             </div>
           ))}
         </div>
         <div className="mt-4 flex gap-2">
           <button onClick={onSelesai} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Selesai</button>
-          <button onClick={() => { setHasil(null); setSku(''); setNama(''); setBaris([buatBaris('bahan_master'), buatBaris('jasa')]); setHargaJual(''); }} className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-600">+ Tambah lagi</button>
+          {!hasil.edit && (
+            <button onClick={() => { setHasil(null); setSku(''); setNama(''); setKategori(''); setCek(null); setBaris([buatBaris('bahan_master'), buatBaris('jasa')]); setHargaJual(''); }}
+              className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-600">+ Tambah lagi</button>
+          )}
         </div>
       </div>
     );
@@ -193,7 +281,7 @@ export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-bold text-slate-800">🔧 Tambah SKU Produksi</h2>
+          <h2 className="text-lg font-bold text-slate-800">{editId ? '✏️ Ubah SKU Produksi' : '🔧 Tambah SKU Produksi'}</h2>
           <p className="text-xs text-slate-500">Komponen dari Master SKU atau bahan manual bebas.</p>
         </div>
         <button onClick={onBatal} className="rounded-xl bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-600">← Kembali</button>
@@ -203,34 +291,28 @@ export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
 
       <div className="rounded-2xl border border-slate-200 bg-white p-3">
         <p className="text-xs font-bold text-slate-700">📋 Identitas Produk</p>
-        {(() => {
-          if (cek === null) return null;
-          const c: HasilCek = cek as HasilCek;  // sudah di-guard di atas
-          const tersedia = c.tersedia;
-          const konflik = !c.tersedia;
-          const saranList: string[] = c.saran || [];
-          const miripList: { sku: string; nama: string }[] = c.mirip || [];
-          return (
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold text-slate-600">SKU Produksi *</span>
             <input value={sku} onChange={e => setSku(e.target.value)} placeholder="cth: LM-WASTAFEL"
-              className={`rounded-xl border px-2 py-1.5 text-sm ${konflik ? 'border-red-300' : 'border-slate-200'} focus:border-brand-500 focus:outline-none`} />
-            {tersedia && <span className="text-[10px] text-emerald-600">✓ Kode tersedia</span>}
-            {konflik && (
+              className={`rounded-xl border px-2 py-1.5 text-sm ${statusCek?.konflik && !editId ? 'border-red-300' : 'border-slate-200'} focus:border-brand-500 focus:outline-none`} />
+            {editId ? (
+              <span className="text-[10px] text-slate-400">Mode ubah — kode SKU boleh tetap sama.</span>
+            ) : statusCek && statusCek.konflik && (
               <div className="rounded-lg bg-red-50 px-2 py-1 text-[10px] text-red-600">
-                ⚠ Sudah dipakai: {cek?.konflik?.sku} — {cek?.konflik?.nama}
-                {saranList.length > 0 && (
+                ⚠ Sudah dipakai: {statusCek.konflikSku}{statusCek.konflikNama ? ` — ${statusCek.konflikNama}` : ''}
+                {statusCek.saran.length > 0 && (
                   <div className="mt-1 flex flex-wrap gap-1">
-                    {saranList.map(s => (
+                    {statusCek.saran.map(s => (
                       <button key={s} type="button" onClick={() => setSku(s)} className="rounded bg-white px-1.5 py-0.5 font-semibold text-red-700">{s}</button>
                     ))}
                   </div>
                 )}
               </div>
             )}
-            {tersedia && miripList.length > 0 && (
-              <span className="text-[10px] text-amber-600">Mirip: {miripList.map(m => m.sku).join(', ')}</span>
+            {!editId && statusCek?.tersedia && <span className="text-[10px] text-emerald-600">✓ Kode tersedia</span>}
+            {!editId && statusCek?.tersedia && statusCek.mirip.length > 0 && (
+              <span className="text-[10px] text-amber-600">Mirip: {statusCek.mirip.map(m => m.sku).join(', ')}</span>
             )}
           </label>
           <label className="flex flex-col gap-1">
@@ -249,8 +331,6 @@ export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
               className="rounded-xl border border-slate-200 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" />
           </label>
         </div>
-          );
-        })()}
       </div>
 
       {/* ── Komponen & jasa ── */}
@@ -359,7 +439,7 @@ export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
         <button onClick={onBatal} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600">Batal</button>
         <button onClick={() => void simpan()} disabled={proses}
           className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
-          {proses ? '⏳ Menyimpan…' : '💾 Simpan SKU Produksi'}
+          {proses ? '⏳ Menyimpan…' : (editId ? '💾 Simpan Perubahan' : '💾 Simpan SKU Produksi')}
         </button>
       </div>
     </div>

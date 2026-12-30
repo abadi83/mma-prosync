@@ -13,6 +13,10 @@ export interface SkuItem {
   videoKonten: boolean; gambarToko: string;
   paketBesar: boolean;
   parentSku: string; tipeStok: 'share' | 'mandiri';
+  /** TRUE bila SKU ini hasil produksi/rakitan (badge 🔧). */
+  skuProduksi?: boolean;
+  /** HPP hasil hitung komponen + jasa (khusus SKU produksi). */
+  hppProduksi?: number;
 }
 
 const SYNC_INTERVAL = 60000; // 60 detik (sebelumnya 30s — hemat bandwidth 4700 SKU)

@@ -12,6 +12,65 @@
 
 const TIPE_VALID = ['bahan_master', 'bahan_manual', 'jasa'];
 
+/** Suffix kode yang dianggap penanda varian/rakitan. */
+const SUFFIX_VARIAN = ['-COATING', '-COV', '-RAKIT', '-ASSY', '-SET'];
+
+/** Calon suffix yang ditawarkan saat kode SKU bentrok. */
+const SUFFIX_SARAN = ['-COATING', '-RAKIT', '-SET', '-ASSY', '-01', '-02', '-NEW'];
+
+/**
+ * Buang suffix varian yang menumpuk di ujung kode.
+ * "LEMARI-RAKIT" -> "LEMARI", "LEMARI-RAKIT-COATING" -> "LEMARI".
+ */
+function akarSku(sku) {
+  const s = String(sku || '').trim();
+  let hasil = s;
+  let berubah = true;
+  while (berubah) {
+    berubah = false;
+    for (const suf of SUFFIX_VARIAN) {
+      if (hasil.toUpperCase().endsWith(suf) && hasil.length > suf.length) {
+        hasil = hasil.slice(0, -suf.length);
+        berubah = true;
+        break;
+      }
+    }
+  }
+  return hasil || s;
+}
+
+/**
+ * Susun daftar saran kode alternatif.
+ * `terpakai` = fungsi yang mengembalikan true bila kode sudah dipakai.
+ *
+ * @param {string} sku
+ * @param {(calon: string) => boolean} terpakai
+ * @param {number} [maks]
+ * @returns {string[]}
+ */
+function saranKodeSku(sku, terpakai, maks = 3) {
+  const dasar = String(sku || '').trim();
+  const saran = [];
+  if (!dasar) return saran;
+  const akar = akarSku(dasar);
+  for (const suf of SUFFIX_SARAN) {
+    const calon = `${akar}${suf}`;
+    if (calon.toUpperCase() === dasar.toUpperCase()) continue;
+    if (saran.some(s => s.toUpperCase() === calon.toUpperCase())) continue;
+    if (terpakai(calon)) continue;
+    saran.push(calon);
+    if (saran.length >= maks) break;
+  }
+  return saran;
+}
+
+/**
+ * Escape karakter wildcard LIKE (%, _) agar kode SKU diperlakukan harfiah.
+ */
+function escapeLike(kode) {
+  return String(kode || '').replace(/([\\%_])/g, '\\$1');
+}
+
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 /**
@@ -187,5 +246,10 @@ module.exports = {
   normalisasiKomponen,
   hashKomponen,
   rekomendasiHargaProduksi,
+  akarSku,
+  saranKodeSku,
+  escapeLike,
   TIPE_VALID,
+  SUFFIX_VARIAN,
+  SUFFIX_SARAN,
 };

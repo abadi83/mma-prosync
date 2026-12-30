@@ -10,13 +10,18 @@ export interface SkuItem {
   videoKonten: boolean; gambarToko: string;
   paketBesar: boolean;
   parentSku: string; tipeStok: 'share' | 'mandiri';
+  /** TRUE bila SKU ini hasil produksi/rakitan (badge 🔧). */
+  skuProduksi?: boolean;
+  /** HPP hasil hitung komponen + jasa (khusus SKU produksi). */
+  hppProduksi?: number;
 }
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
 
 const SELECT_SQL = `SELECT id, created_at, sku, nama, grade, kode_supplier_varian, status_edit_gambar, status_upload_toko,
   supplier, kategori, satuan, harga_modal_lama, harga_beli_baru, harga_jual, diskon_persen, harga_diskon, stok, min_stok, aktif, perubahan_harga_beli,
-  video_konten, gambar_toko, paket_besar, COALESCE(parent_sku,'') AS parent_sku, tipe_stok
+  video_konten, gambar_toko, paket_besar, COALESCE(parent_sku,'') AS parent_sku, tipe_stok,
+  COALESCE(sku_produksi, FALSE) AS sku_produksi, COALESCE(hpp_produksi, 0) AS hpp_produksi
   FROM sku_master`;
 
 function mapRow(row: any): SkuItem {
@@ -33,6 +38,8 @@ function mapRow(row: any): SkuItem {
     paketBesar: !!row.paket_besar,
     parentSku: row.parent_sku || '',
     tipeStok: row.tipe_stok === 'share' ? 'share' : 'mandiri',
+    skuProduksi: !!row.sku_produksi,
+    hppProduksi: Number(row.hpp_produksi || 0),
   };
 }
 
@@ -67,7 +74,27 @@ export async function setSkuGambar(sku: string, gambar: string, tokoId?: string)
   return (rowCount || 0) > 0;
 }
 
-export async function createSku(data: Omit<SkuItem, 'id'>, tokoId?: string): Promise<SkuItem> {
+export async function createSku(
+  data: Omit<SkuItem, 'id'>,
+  tokoId?: string,
+  buatBaru = false
+): Promise<SkuItem> {
+  const owner = tokoId || DEFAULT_TOKO;
+
+  // buatBaru: pembuatan SKU BARU (mis. dari form SKU Produksi) tidak boleh menimpa
+  // SKU yang sudah ada — upsert akan mengosongkan harga jual/stok yang sudah diisi.
+  if (buatBaru) {
+    const ada = await queryRow(
+      'SELECT id FROM sku_master WHERE toko_id = $1 AND UPPER(sku) = UPPER($2) LIMIT 1',
+      [owner, data.sku]
+    );
+    if (ada) {
+      const err: any = new Error(`SKU "${data.sku}" sudah dipakai. Gunakan kode lain.`);
+      err.code = 'SKU_DUPLIKAT';
+      throw err;
+    }
+  }
+
   const { rows } = await query(
     `INSERT INTO sku_master (toko_id, sku, nama, grade, kode_supplier_varian, status_edit_gambar, status_upload_toko,
       supplier, kategori, satuan, harga_modal_lama, harga_beli_baru, harga_jual, diskon_persen, harga_diskon, stok, min_stok, aktif, perubahan_harga_beli,
@@ -179,7 +206,30 @@ export async function updateSku(id: string, data: Partial<SkuItem>, tokoId?: str
 }
 
 export async function deleteSku(id: string, tokoId?: string): Promise<boolean> {
-  const { rowCount } = await query('DELETE FROM sku_master WHERE id = $1 AND toko_id = $2', [id, tokoId || DEFAULT_TOKO]);
+  const owner = tokoId || DEFAULT_TOKO;
+
+  // Guard: SKU yang masih dipakai sebagai komponen bahan SKU produksi lain tidak boleh
+  // dihapus — HPP produksi akan kehilangan acuan harga.
+  const dipakai = await queryRow(
+    `SELECT sm.sku AS sku_induk, COUNT(*)::int AS jumlah
+       FROM sku_komponen k
+       JOIN sku_master sm ON sm.id = k.sku_olahan_id
+      WHERE k.toko_id = $1 AND k.komponen_sku_id = $2
+      GROUP BY sm.sku
+      ORDER BY sm.sku
+      LIMIT 1`,
+    [owner, id]
+  );
+  if (dipakai) {
+    const err: any = new Error(
+      `SKU ini dipakai sebagai bahan SKU produksi "${dipakai.sku_induk}". ` +
+      'Hapus komponennya lebih dulu.'
+    );
+    err.code = 'SKU_DIPAKAI_BAHAN';
+    throw err;
+  }
+
+  const { rowCount } = await query('DELETE FROM sku_master WHERE id = $1 AND toko_id = $2', [id, owner]);
   return (rowCount || 0) > 0;
 }
 

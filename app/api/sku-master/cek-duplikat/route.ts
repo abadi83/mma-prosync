@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { AUTH_COOKIE, verifyAuthToken } from '@/app/lib/authToken';
 import { query } from '@/lib/db';
+import { escapeLike, saranKodeSku } from '@/app/lib/skuProduksi';
 
 export const dynamic = 'force-dynamic';
 const json = (data: any, status = 200) => NextResponse.json(data, { status });
@@ -35,27 +36,29 @@ export async function GET(request: Request) {
       [owner, sku]
     );
 
-    // 2. Cek kemiripan (awalan sama) untuk saran
+    // 2. Cek kemiripan (awalan sama) untuk saran. Wildcard di input di-escape agar
+    //    kode seperti "AB_1" tidak dianggap pola LIKE.
+    const awalan = `${escapeLike(sku)}%`;
     const { rows: mirip } = await query(
       `SELECT sku, nama FROM sku_master
         WHERE toko_id = $1 AND UPPER(sku) LIKE UPPER($2) AND UPPER(sku) <> UPPER($3)
         ORDER BY LENGTH(sku) LIMIT 5`,
-      [owner, `${sku}%`, sku]
+      [owner, awalan, sku]
     );
 
-    // 3. Saran suffix
-    const saran: string[] = [];
+    // 3. Saran suffix: suffix lama dibuang dulu supaya tidak menumpuk
+    //    (mis. "X-RAKIT" tidak menghasilkan "X-RAKIT-COATING").
+    let saran: string[] = [];
     if (persis.length > 0) {
-      const akar = sku.replace(/-COATING$|-COV$|-RAKIT$|-ASSY$|-SET$/i, '');
-      for (const s of ['-COATING', '-RAKIT', '-SET', '-ASSY', '-01', '-02', '-NEW']) {
-        const calon = `${akar}${s}`;
-        const { rows } = await query(
-          'SELECT 1 FROM sku_master WHERE toko_id = $1 AND UPPER(sku) = UPPER($2) LIMIT 1',
-          [owner, calon]
-        );
-        if (rows.length === 0) saran.push(calon);
-        if (saran.length >= 3) break;
-      }
+      // Ambil SEMUA calon kandidat, lalu saring yang benar-benar belum dipakai
+      // lewat satu query (hindari N query + callback async di fungsi murni).
+      const kandidat = saranKodeSku(sku, () => false, 32);
+      const { rows: terpakai } = await query(
+        'SELECT UPPER(sku) AS sku FROM sku_master WHERE toko_id = $1 AND UPPER(sku) = ANY($2::text[])',
+        [owner, kandidat.map(c => c.toUpperCase())]
+      );
+      const setTerpakai = new Set(terpakai.map(r => String(r.sku || '').toUpperCase()));
+      saran = saranKodeSku(sku, (calon) => setTerpakai.has(calon.toUpperCase()));
     }
 
     return json({

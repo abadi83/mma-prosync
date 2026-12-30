@@ -2,21 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { rupiah } from '@/app/lib/skuTokoListing';
-import { hitungHppProduksi, rekomendasiHargaProduksi } from '@/app/lib/skuProduksi';
 import { SkuProduksiForm } from './SkuProduksiForm';
-
-type Tipe = 'bahan_master' | 'bahan_manual' | 'jasa';
-
-interface Baris {
-  key: string;
-  tipe: Tipe;
-  komponenSkuId: string;
-  komponenSku: string;
-  komponenNama: string;
-  namaBebas: string;
-  qty: string;
-  hargaSatuan: string;
-}
 
 interface Toko {
   id: string; nama: string; marketplace: string;
@@ -24,23 +10,36 @@ interface Toko {
   targetMargin?: number; pajakPersen?: number; operasionalPersen?: number;
 }
 
-interface SkuMaster { id: string; sku: string; nama: string; hargaBaru: number }
-
-const baru = (tipe: Tipe = 'bahan_master'): Baris => ({
-  key: `r-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-  tipe, komponenSkuId: '', komponenSku: '', komponenNama: '',
-  namaBebas: '', qty: '1', hargaSatuan: '',
-});
+/** Ringkasan satu SKU produksi (bentuk dari GET /api/sku-komponen). */
+interface RingkasProduksi {
+  id: string;
+  sku: string;
+  nama: string;
+  kategori: string;
+  satuan: string;
+  hargaBeli: number;
+  hppProduksi: number;
+  hargaJual: number;
+  jumlahKomponen: number;
+  perluTinjau: boolean;
+  stok: number;
+  aktif: number;
+}
 
 /**
  * Tab 🔧 SKU Produksi — daftar + form tambah/edit SKU olahan/produksi.
  * Komponen bisa dari SKU Master (harga auto) atau bahan manual bebas.
  */
 export function SkuProduksiTab({ tokoList }: { tokoList: Toko[] }) {
-  const [daftar, setDaftar] = useState<any[]>([]);
+  const [daftar, setDaftar] = useState<RingkasProduksi[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [mode, setMode] = useState<'daftar' | 'form'>('daftar');
+  /** SKU produksi yang sedang diedit (null = tambah baru). */
+  const [editId, setEditId] = useState<string | null>(null);
+  /** SKU yang sedang dikonfirmasi untuk dihapus. */
+  const [hapusId, setHapusId] = useState<string | null>(null);
+  const [menghapus, setMenghapus] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setErr('');
@@ -59,8 +58,31 @@ export function SkuProduksiTab({ tokoList }: { tokoList: Toko[] }) {
 
   useEffect(() => { void load(); }, [load]);
 
+  /** Hapus SKU produksi (SKU + seluruh komponennya, cascade di DB). */
+  const hapus = async (id: string) => {
+    setMenghapus(true); setErr('');
+    try {
+      const res = await fetch(`/api/sku-master?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        setErr(e?.error || 'Gagal menghapus SKU produksi.');
+        return;
+      }
+      setHapusId(null);
+      await load();
+    } catch {
+      setErr('Gagal menghapus SKU produksi.');
+    } finally {
+      setMenghapus(false);
+    }
+  };
+
   if (mode === 'form') {
-    return <SkuProduksiForm tokoList={tokoList} onSelesai={() => { setMode('daftar'); void load(); }} onBatal={() => setMode('daftar')} />;
+    return <SkuProduksiForm
+      tokoList={tokoList}
+      editId={editId}
+      onSelesai={() => { setMode('daftar'); setEditId(null); void load(); }}
+      onBatal={() => { setMode('daftar'); setEditId(null); }} />;
   }
 
   return (
@@ -74,7 +96,7 @@ export function SkuProduksiTab({ tokoList }: { tokoList: Toko[] }) {
           </p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => setMode('form')} className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700">+ Tambah SKU Produksi</button>
+          <button onClick={() => { setEditId(null); setMode('form'); }} className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700">+ Tambah SKU Produksi</button>
           <button onClick={() => void load()} className="rounded-xl bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-200">⟳</button>
         </div>
       </div>
@@ -97,22 +119,54 @@ export function SkuProduksiTab({ tokoList }: { tokoList: Toko[] }) {
                 <th className="px-3 py-2 font-semibold">Komponen</th>
                 <th className="px-3 py-2 font-semibold">Total HPP</th>
                 <th className="px-3 py-2 font-semibold">Harga Jual</th>
+                <th className="px-3 py-2 font-semibold">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50 bg-white">
               {daftar.map((d, i) => (
                 <tr key={d.id} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'}>
                   <td className="px-3 py-2 font-mono text-[11px] font-semibold text-brand-700">
-                    {d.perluTinjau ? '⚠️ ' : '🔧 '}{d.sku}
+                    {d.perluTinjau
+                      ? <span title="Harga bahan berubah sejak HPP dihitung — buka Edit untuk memperbarui HPP.">⚠️ </span>
+                      : '🔧 '}{d.sku}
                   </td>
                   <td className="px-3 py-2 text-slate-700">{d.nama}</td>
                   <td className="px-3 py-2 text-slate-500">{d.jumlahKomponen} item</td>
                   <td className="px-3 py-2 font-semibold text-slate-800">{rupiah(d.hppProduksi)}</td>
                   <td className="px-3 py-2 font-semibold text-brand-700">{rupiah(d.hargaJual)}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={() => { setEditId(d.id); setMode('form'); }}
+                        className="rounded-lg bg-brand-100 px-2 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-200">✏️ Edit</button>
+                      <button onClick={() => setHapusId(d.id)}
+                        className="rounded-lg bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-100">🗑 Hapus</button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {hapusId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-4 shadow-xl">
+            <p className="text-sm font-bold text-slate-800">Hapus SKU produksi ini?</p>
+            <p className="mt-1 text-xs text-slate-500">
+              <strong>{daftar.find(d => d.id === hapusId)?.nama || ''}</strong>{' '}
+              ({daftar.find(d => d.id === hapusId)?.sku || ''}) beserta seluruh komponennya akan dihapus.
+              Tindakan ini tidak bisa dibatalkan.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button onClick={() => setHapusId(null)} disabled={menghapus}
+                className="rounded-xl bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-600 disabled:opacity-50">Batal</button>
+              <button onClick={() => void hapus(hapusId)} disabled={menghapus}
+                className="rounded-xl bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">
+                {menghapus ? '⏳ Menghapus…' : 'Ya, hapus'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

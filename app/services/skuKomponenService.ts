@@ -245,19 +245,67 @@ export interface RingkasSkuProduksi {
 
 /** Daftar semua SKU produksi beserta ringkasan HPP & harga jual. */
 export async function getDaftarSkuProduksi(tokoId?: string): Promise<RingkasSkuProduksi[]> {
+  const owner = tokoId || DEFAULT_TOKO;
+
+  // Segarkan dulu harga bahan_master dari sku_master supaya hash bisa dibandingkan
+  // dengan harga terkini (perubahan harga bahan = HPP produksi perlu ditinjau).
+  await query(
+    `UPDATE sku_komponen k
+        SET harga_satuan = sm.harga_beli_baru, updated_at = NOW()
+       FROM sku_master sm
+      WHERE k.komponen_sku_id = sm.id
+        AND k.toko_id = $1
+        AND k.tipe = 'bahan_master'
+        AND sm.harga_beli_baru > 0
+        AND k.harga_satuan <> sm.harga_beli_baru`,
+    [owner]
+  );
+
   const { rows } = await query(
     `SELECT sm.id, sm.sku, sm.nama, sm.kategori, sm.satuan,
-            sm.harga_beli_baru, sm.hpp_produksi, sm.harga_jual, sm.stok, sm.aktif,
+            sm.harga_beli_baru, sm.hpp_produksi, sm.harga_jual, sm.stok, sm.aktif, sm.komponen_hash,
             (SELECT COUNT(*)::int FROM sku_komponen k WHERE k.sku_olahan_id = sm.id) AS jumlah_komponen
        FROM sku_master sm
       WHERE sm.toko_id = $1 AND sm.sku_produksi = TRUE
       ORDER BY sm.nama`,
-    [tokoId || DEFAULT_TOKO]
+    [owner]
   );
+
+  // Hash komponen TERKINI dipakai mendeteksi harga bahan yang berubah sejak HPP dihitung.
+  const hashTerkini = new Map<string, string>();
+  if (rows.length > 0) {
+    const { rows: komp } = await query(
+      `SELECT k.sku_olahan_id, k.tipe, k.komponen_sku_id, k.nama_bebas, k.qty, k.harga_satuan,
+              sm.nama AS komponen_nama, sm.sku AS komponen_sku
+         FROM sku_komponen k
+         LEFT JOIN sku_master sm ON sm.id = k.komponen_sku_id
+        WHERE k.toko_id = $1
+          AND k.sku_olahan_id = ANY($2::uuid[])`,
+      [owner, rows.map(r => r.id)]
+    );
+
+    const perSku = new Map<string, any[]>();
+    for (const k of komp) {
+      const list = perSku.get(k.sku_olahan_id) || [];
+      list.push({
+        tipe: k.tipe,
+        komponenSkuId: k.komponen_sku_id,
+        nama: k.tipe === 'bahan_master' ? (k.komponen_nama || '') : (k.nama_bebas || ''),
+        qty: Number(k.qty || 0),
+        hargaSatuan: Number(k.harga_satuan || 0),
+      });
+      perSku.set(k.sku_olahan_id, list);
+    }
+    for (const [id, list] of perSku) hashTerkini.set(id, hashKomponen(list));
+  }
 
   return rows.map(r => {
     const hpp = Number(r.hpp_produksi || 0);
     const hargaBeli = Number(r.harga_beli_baru || 0);
+    const hashLama = String(r.komponen_hash || '');
+    const hashBaru = hashTerkini.get(r.id) || '';
+    // Ditinjau bila harga/qty bahan berubah sejak HPP dihitung (hash berbeda).
+    const berubah = hpp > 0 && hashLama !== '' && hashBaru !== '' && hashLama !== hashBaru;
     return {
       id: r.id,
       sku: r.sku,
@@ -268,7 +316,7 @@ export async function getDaftarSkuProduksi(tokoId?: string): Promise<RingkasSkuP
       hppProduksi: hpp,
       hargaJual: Number(r.harga_jual || 0),
       jumlahKomponen: Number(r.jumlah_komponen || 0),
-      perluTinjau: hpp > 0 && Math.abs(hpp - hargaBeli) > 1,
+      perluTinjau: berubah,
       stok: Number(r.stok || 0),
       aktif: Number(r.aktif || 0),
     };
