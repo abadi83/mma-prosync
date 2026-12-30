@@ -38,6 +38,20 @@ $APP_NAME = "mma-prosync"
 function Tulis($teks, $warna = "White") { Write-Host $teks -ForegroundColor $warna }
 function Langkah($n, $dari, $teks) { Write-Host "[$n/$dari] $teks" -ForegroundColor Yellow }
 
+# Git & npx menulis progress/informasi ke stderr. Dengan ErrorActionPreference=Stop,
+# PowerShell menganggap itu error fatal padahal exit code 0. Jalankan lewat pembungkus
+# ini supaya hanya exit code yang menentukan berhasil/gagal.
+function Jalankan($exe, [string[]]$argumen) {
+  $sebelum = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    & $exe @argumen 2>&1 | ForEach-Object { Write-Host "      $_" -ForegroundColor DarkGray }
+    return $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $sebelum
+  }
+}
+
 Tulis ""
 Tulis "==============================================" "Cyan"
 Tulis "  MMA ProSync - Deploy ke VPS" "Cyan"
@@ -47,22 +61,23 @@ Tulis ""
 # --- 0. Bump version (opsional) ---
 if ($Bump) {
   Langkah 0 5 "Bump versi ($Bump)..."
-  node scripts/bump-version.js $Bump
-  if ($LASTEXITCODE -ne 0) { Tulis "Gagal bump versi." "Red"; exit 1 }
+  $rc = Jalankan "node" @("scripts/bump-version.js", $Bump)
+  if ($rc -ne 0) { Tulis "Gagal bump versi." "Red"; exit 1 }
 }
 
 # --- 1. Git lokal: add, commit, push ---
 Langkah 1 5 "Commit + push ke GitHub..."
-git add -A
+$null = Jalankan "git" @("add", "-A")
+git status --porcelain 2>&1 | Out-Null
 $changes = git status --porcelain
 if ($changes) {
-  git commit -m $Message
-  if ($LASTEXITCODE -ne 0) { Tulis "Gagal commit." "Red"; exit 1 }
+  $rc = Jalankan "git" @("commit", "-m", $Message)
+  if ($rc -ne 0) { Tulis "Gagal commit." "Red"; exit 1 }
 } else {
   Tulis "      Tidak ada perubahan - skip commit." "DarkGray"
 }
-git push origin main
-if ($LASTEXITCODE -ne 0) { Tulis "Gagal push." "Red"; exit 1 }
+$rc = Jalankan "git" @("push", "origin", "main")
+if ($rc -ne 0) { Tulis "Gagal push." "Red"; exit 1 }
 Tulis "      Pushed OK" "Green"
 
 # --- 2. Bangun skrip remote ---
@@ -240,12 +255,13 @@ echo " backup : $BK"
 echo " stash  : $(git stash list | wc -l) entri"
 '@
 
-# --- 2b. Uji skrip lokal dulu (typecheck + test) ---
+# --- 2b. Uji lokal dulu (typecheck) ---
 Langkah 2 5 "Uji lokal sebelum kirim ke VPS..."
-$tscOk = $true
-npx tsc --noEmit -p tsconfig.json 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) { $tscOk = $false; Tulis "      Typecheck GAGAL - deploy dibatalkan." "Red" }
-if (-not $tscOk) { exit 1 }
+$rc = Jalankan "npx" @("tsc", "--noEmit", "-p", "tsconfig.json")
+if ($rc -ne 0) {
+  Tulis "      Typecheck GAGAL - deploy dibatalkan." "Red"
+  exit 1
+}
 Tulis "      Typecheck OK" "Green"
 
 # --- 3. Kirim & jalankan di VPS ---
@@ -300,7 +316,8 @@ if ($ok) {
 
 # --- 5. Ringkasan ---
 Langkah 5 5 "Ringkasan"
-Tulis "      Commit : $(git rev-parse --short HEAD)" "Gray"
+$head = (git rev-parse --short HEAD) 2>&1
+Tulis "      Commit : $head" "Gray"
 
 Tulis ""
 Tulis "Deploy selesai!" "Green"
