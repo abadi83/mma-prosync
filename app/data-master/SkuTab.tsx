@@ -8,9 +8,11 @@ import { buildSkuWorkbook } from './skuExport';
 import { fetchSkuImage } from './skuImageUrl';
 import { useSkus, type SkuItem } from '@/app/context/SkuContext';
 import { deteksiParentSku, resolveSkuStok } from '@/app/lib/skuParent';
+import { rupiah } from '@/app/lib/skuTokoListing';
 import { hitungHargaWeb, hitungHargaReseller, type HargaKanalSettings } from '@/app/lib/hargaKanal';
 import { ModalConfirm } from './modals';
 import { SkuTokoListingPanel } from './SkuTokoListingPanel';
+import { SkuTokoTayangRingkas } from './SkuTokoTayangRingkas';
 import { SkuMpTidakCocokPanel } from './SkuMpTidakCocokPanel';
 import { SkuHppAlertPanel } from './SkuHppAlertPanel';
 import SkuTableScroll from './SkuTableScroll';
@@ -825,15 +827,17 @@ export function SkuTab() {
 
           {/* ══ TAB: TOKO MP ══ */}
           {formTab === 'toko' && <>
-            {/* Panel tayang marketplace — sumber: tabel sku_toko_listing */}
+            {/* Ringkasan toko tempat SKU benar-benar tayang — sumber: tabel sku_toko_listing */}
             {editId
-              ? <SkuTokoListingPanel skuId={editId} hpp={+f.hargaBaru || 0} tokoList={tokoList} />
-              : <p className="col-span-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-xs text-slate-400">
-                  Simpan SKU terlebih dahulu untuk melihat status tayang di marketplace.
+              ? <SkuTokoTayangRingkas skuId={editId} />
+              : <p className="col-span-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-center text-[11px] text-slate-400">
+                  Simpan SKU terlebih dahulu untuk melihat tayang di toko marketplace.
                 </p>}
 
-            {/* Status Upload Toko (manual) — tetap ada sebagai cadangan */}
-            <label className="flex flex-col gap-1 col-span-2"><span className="text-xs font-semibold text-slate-600">Status Upload Toko <span className="font-normal text-[10px] text-slate-400">(manual, opsional)</span></span><input value={f.statusUploadToko} onChange={e => setF({ ...f, statusUploadToko: e.target.value })} placeholder="Shopee — Nama Toko | Lazada — Nama Toko" className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
+            {/* Panel ubah harga/disk & tayangkan ke toko lain */}
+            {editId
+              ? <SkuTokoListingPanel skuId={editId} hpp={+f.hargaBaru || 0} tokoList={tokoList} />
+              : null}
           </>}
 
           {/* ══ TAB: KONTEN ══ */}
@@ -882,7 +886,25 @@ export function SkuTab() {
         <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
           {[['SKU', detailItem.sku], ['Nama', detailItem.nama], ['Grade', detailItem.grade], ['Kategori', detailItem.kategori], ['Satuan', detailItem.satuan], ['Supplier', detailItem.supplier || '-'], ['Kode Supplier Varian', detailItem.kodeSupplierVarian || '-'], ['Status Edit Gambar', detailItem.statusEditGambar || '-'], ['Harga Modal Lama', detailItem.hargaModalLama ? `Rp ${detailItem.hargaModalLama.toLocaleString('id-ID')}` : '⚠ Belum ada'], ['Harga Baru', `Rp ${detailItem.hargaBaru.toLocaleString('id-ID')}`], ['Harga Jual', `Rp ${detailItem.hargaJual.toLocaleString('id-ID')}`], ['Diskon', detailItem.diskonPersen ? `${detailItem.diskonPersen}%` : '-'], ['Harga Discount', detailItem.hargaDiskon > 0 ? `Rp ${detailItem.hargaDiskon.toLocaleString('id-ID')}` : '-'], ['Stok', String(detailItem.stok)], ['Min Stok', String(detailItem.minStok)], ['Aktif', detailItem.aktif === 1 ? '✅ Ya' : '❌ Tidak'], ['Perubahan Harga Beli', detailItem.perubahanHargaBeli || '-'], ['SKU Induk', detailItem.parentSku || (detailItem.sku.includes('+') ? `auto: ${detailItem.sku.split('+')[0]}` : '-')], ['Tipe Stok', detailItem.tipeStok === 'share' ? '🔗 Share' : 'Mandiri'], ['Varian (anak)', (() => { const r = relasiInduk.get(detailItem.sku); if (r?.status === 'varian') return `→ ${r.parent}`; const n = skus.filter(v => v.sku !== detailItem.sku && (v.tipeStok || 'mandiri') === 'share' && resolveSkuStok(v.sku, v.parentSku, v.tipeStok) === detailItem.sku).length; return n > 0 ? `${n} varian menginduk` : '-'; })()]].map(([label, val]) => (<div key={label} className="flex flex-col"><span className="text-xs text-slate-400">{label}</span><span className="font-medium text-slate-800">{val}</span></div>))}
         </div>
-        <div className="mt-3"><span className="text-xs text-slate-400">Status Upload Toko</span><div className="mt-1 flex flex-wrap gap-1">{(() => { const mps = extractMarketplaces(detailItem.statusUploadToko); const seen = new Set<string>(); const uniq = mps.filter(m => { if (seen.has(m.name)) return false; seen.add(m.name); return true; }); return uniq.length > 0 ? uniq.map((mp, i) => <span key={i} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${mp.color}`}>{mp.name}</span>) : <span className="text-sm text-slate-400">-</span>; })()}</div></div>
+        <div className="mt-3"><span className="text-xs text-slate-400">🏬 Tayang di Toko Marketplace</span>
+          <div className="mt-1">{(() => {
+            const mp = ringkasMp(detailItem.id);
+            if (!mp) return <span className="text-sm text-slate-400">Belum tayang di toko mana pun</span>;
+            return (
+              <div className="space-y-0.5">
+                {mp.detail.map((d, i) => (
+                  <div key={i} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase ${d.marketplace === 'Shopee' ? 'bg-orange-100 text-orange-700' : d.marketplace === 'Lazada' ? 'bg-purple-100 text-purple-700' : d.marketplace === 'TikTok Shop' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>{d.marketplace}</span>
+                    <span className="font-semibold text-slate-700">{d.tokoNama}</span>
+                    <span className="ml-auto font-semibold text-violet-700">{rupiah(d.hargaReal)}</span>
+                    {typeof d.laba === 'number' && <span className={`text-[10px] ${d.laba >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>laba {rupiah(d.laba)}</span>}
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+          </div>
+        </div>
         {(() => {
           const mp = ringkasMp(detailItem.id);
           if (!mp) return <div className="mt-3"><span className="text-xs text-slate-400">💜 Harga MP (dari upload)</span><div className="mt-1"><span className="text-sm text-slate-400">Belum ada data — upload produk marketplace</span></div></div>;
