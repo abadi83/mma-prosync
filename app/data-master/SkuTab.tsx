@@ -816,9 +816,10 @@ export function SkuTab() {
               <span className="text-xs text-amber-500">{showCalc ? '▲ Sembunyikan' : '▼ Buka'}</span>
             </button>
             {showCalc && <div className="mt-3 grid grid-cols-4 gap-2">
+              <p className="col-span-4 rounded-lg bg-amber-100/70 p-2 text-[11px] text-amber-900">Basis kalkulator: <strong>markup = laba bersih ÷ harga beli (HPP)</strong>. Laba dihitung setelah potongan marketplace dan biaya tetap. Persentasenya berbeda dari margin pada tab Toko MP.</p>
               <label className="flex flex-col gap-1"><span className="text-[11px] font-semibold text-slate-500">Potongan Marketplace (%)</span><input type="number" step="0.1" value={calc.potonganMarketplace} onChange={e => setCalc({ ...calc, potonganMarketplace: e.target.value })} placeholder="cth: 10" className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs focus:border-brand-500 focus:outline-none" /></label>
               <label className="flex flex-col gap-1"><span className="text-[11px] font-semibold text-slate-500">Biaya Tetap (Rp)</span><input type="number" value={calc.biayaTetap} onChange={e => setCalc({ ...calc, biayaTetap: e.target.value })} className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs focus:border-brand-500 focus:outline-none" /></label>
-              <label className="flex flex-col gap-1"><span className="text-[11px] font-semibold text-slate-500">Keuntungan Bersih (%)</span><input type="number" step="0.1" value={calc.ekspetasiKeuntungan} onChange={e => setCalc({ ...calc, ekspetasiKeuntungan: e.target.value })} placeholder="cth: 30" className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs focus:border-brand-500 focus:outline-none" /></label>
+              <label className="flex flex-col gap-1"><span className="text-[11px] font-semibold text-slate-500">Target laba / HPP (markup %)</span><input type="number" step="0.1" value={calc.ekspetasiKeuntungan} onChange={e => setCalc({ ...calc, ekspetasiKeuntungan: e.target.value })} placeholder="cth: 30" className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs focus:border-brand-500 focus:outline-none" /></label>
               <label className="flex flex-col gap-1"><span className="text-[11px] font-semibold text-slate-500">Diskon (%)</span><input type="number" step="0.1" value={calc.diskon} onChange={e => setCalc({ ...calc, diskon: e.target.value })} placeholder="cth: 20" className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs focus:border-brand-500 focus:outline-none" /></label>
               <div className="col-span-4 flex items-end gap-2">
                 <button type="button" onClick={hitungHargaJual} className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600">🪄 Hitung Harga Jual</button>
@@ -826,8 +827,8 @@ export function SkuTab() {
               </div>
               {hasilCalc && (+calc.diskon || 0) > 0 && (
                 <div className="col-span-4 space-y-1 rounded-lg border border-emerald-200 bg-white p-2 text-[11px] leading-relaxed">
-                  <p className="font-semibold text-emerald-700">✅ Harga Jual dinaikkan: Rp {hasilCalc.hj.toLocaleString('id-ID')} → setelah diskon {+calc.diskon}% pembeli bayar <strong>Rp {hasilCalc.hargaDiskon.toLocaleString('id-ID')}</strong>, keuntungan bersih tetap ±{+calc.ekspetasiKeuntungan || 0}%.</p>
-                  <p className="text-slate-500">⚠️ Kalau Harga Jual <strong>tidak</strong> dinaikkan (tetap Rp {hasilCalc.baseHj.toLocaleString('id-ID')}) lalu dikasih diskon {+calc.diskon}%, keuntungan bersih efektif turun jadi <strong className={hasilCalc.profitTurun < 0 ? 'text-red-500' : 'text-amber-600'}>{hasilCalc.profitTurun}%</strong>.</p>
+                  <p className="font-semibold text-emerald-700">✅ Harga Jual dinaikkan: Rp {hasilCalc.hj.toLocaleString('id-ID')} → setelah diskon {+calc.diskon}% pembeli bayar <strong>Rp {hasilCalc.hargaDiskon.toLocaleString('id-ID')}</strong>, laba terhadap HPP tetap ±{+calc.ekspetasiKeuntungan || 0}%.</p>
+                  <p className="text-slate-500">⚠️ Kalau Harga Jual <strong>tidak</strong> dinaikkan (tetap Rp {hasilCalc.baseHj.toLocaleString('id-ID')}) lalu dikasih diskon {+calc.diskon}%, laba terhadap HPP turun jadi <strong className={hasilCalc.profitTurun < 0 ? 'text-red-500' : 'text-amber-600'}>{hasilCalc.profitTurun}%</strong>.</p>
                 </div>
               )}
               <div className="col-span-4 text-[10px] text-slate-400 leading-relaxed">{+calc.diskon > 0 ? 'Rumus dengan diskon: HJ = (Harga Baru × (1 + Keuntungan%) + Biaya Tetap) ÷ ((1 − Potongan Marketplace%) × (1 − Diskon%))' : 'Rumus: HJ = (Harga Baru × (1 + Keuntungan%) + Biaya Tetap) ÷ (1 − Potongan Marketplace%)'}</div>
@@ -856,6 +857,9 @@ export function SkuTab() {
 
           {/* ══ TAB: TOKO MP ══ */}
           {formTab === 'toko' && <>
+            <p className="col-span-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800">
+              <strong>Basis margin MP:</strong> laba ÷ penerimaan setelah diskon, fee marketplace, dan biaya operasional × 100%. Laba juga memperhitungkan HPP dan pajak sesuai setelan toko. Ini berbeda dari markup kalkulator Harga yang membagi laba dengan HPP.
+            </p>
             {/* Ringkasan toko tempat SKU benar-benar tayang — sumber: tabel sku_toko_listing */}
             {editId
               ? <SkuTokoTayangRingkas skuId={editId} />

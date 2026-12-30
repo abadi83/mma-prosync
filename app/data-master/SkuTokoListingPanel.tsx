@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { rupiah, ringkasListing, hitungListing, analisisDiskon } from '@/app/lib/skuTokoListing';
 import { SkuTayangKeTokoLain } from './SkuTayangKeTokoLain';
+import { hitungUsulanTayang } from './skuListingUsulan';
 
 interface Listing {
   id: string;
@@ -139,7 +140,7 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
       ? (toko.targetMargin || 0)
       : Number(form.targetMargin) || 0;
     return analisisDiskon({
-      hargaReal: l.hargaManual ?? l.hargaReal ?? 0,
+      hargaReal: form.harga.trim() === '' ? (l.hargaReal ?? 0) : Number(form.harga),
       feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
       feeNominal: toko.feeNominal || 0,
       hpp: hppAktual || 0,
@@ -160,13 +161,28 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
     const toko = tokoList.find(t => t.id === l.tokoMpId);
     if (!toko) return null;
     return hitungListing({
-      hargaReal: l.hargaReal || 0,
+      hargaReal: l.hargaManual ?? l.hargaReal ?? 0,
+      diskon: Math.min(l.hargaManual ?? l.hargaReal ?? 0, Math.round((l.hargaManual ?? l.hargaReal ?? 0) * (l.diskonPersen || 0) / 100) + (l.diskonNominal || 0)),
       feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
       feeNominal: toko.feeNominal || 0,
       hpp: hppAktual || 0,
-      targetMargin: toko.targetMargin || 0,
+      targetMargin: l.targetMarginOverride ?? toko.targetMargin ?? 0,
       pajakPersen: toko.pajakPersen || 0,
       operasionalPersen: toko.operasionalPersen || 0,
+    });
+  };
+
+  const rekomendasi = (l: Listing, draft = false) => {
+    const toko = tokoList.find(t => t.id === l.tokoMpId);
+    if (!toko) return null;
+    const target = draft ? (form.targetMargin.trim() === '' ? (toko.targetMargin ?? 0) : Number(form.targetMargin)) : (l.targetMarginOverride ?? toko.targetMargin ?? 0);
+    return hitungUsulanTayang({
+      harga: draft ? (form.harga.trim() === '' ? (l.hargaReal ?? 0) : Number(form.harga)) : (l.hargaManual ?? l.hargaReal ?? 0),
+      hpp: hppAktual ?? 0, feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
+      feeNominal: toko.feeNominal || 0, operasionalPersen: toko.operasionalPersen || 0,
+      pajakPersen: toko.pajakPersen || 0, targetMargin: target,
+      diskonPersen: draft ? Number(form.diskonPersen) : (l.diskonPersen || 0),
+      diskonNominal: draft ? Number(form.diskonNominal) : (l.diskonNominal || 0),
     });
   };
 
@@ -245,6 +261,14 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                       </span>
                     </div>
                   </div>
+                  {(() => {
+                    const r = rekomendasi(l, true);
+                    return r ? <div className="mt-2 rounded bg-white p-2 text-[10px] text-brand-700">
+                      Usulan harga tayang: <strong>{rupiah(r.hargaUsulan)}</strong> (perkiraan dengan target dan diskon di atas).
+                      <button type="button" onClick={() => setForm({ ...form, harga: String(r.hargaUsulan) })} className="ml-2 rounded bg-brand-600 px-2 py-1 font-bold text-white">Pakai usulan</button>
+                    </div> : <p className="mt-2 text-[10px] text-amber-700">Usulan tidak tersedia: periksa HPP, target, diskon dan biaya.</p>;
+                  })()}
+                  <p className="mt-1 text-[10px] text-slate-500">Usulan = (HPP efektif ÷ (1 − target) + biaya tetap) ÷ (1 − fee − operasional), tambah diskon nominal lalu bagi (1 − diskon %). Persentase dalam bentuk desimal; hasil diperiksa terhadap pembulatan rupiah. Simpan hanya memperbarui data aplikasi, bukan harga marketplace.</p>
                   <div className="mt-1.5 flex items-center gap-2">
                     <button type="button" onClick={() => void simpanEdit()} disabled={menyimpan}
                       className="rounded bg-brand-500 px-2 py-1 text-[10px] font-bold text-white hover:bg-brand-700 disabled:opacity-50">
@@ -259,7 +283,7 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                   {/* ── Analisis diskon: perbandingan & rekomendasi ── */}
                   {(() => {
                     const diskonVal = Number(form.diskonPersen) || 0;
-                    if (diskonVal <= 0) return null;
+                    if (diskonVal <= 0 || Number(form.diskonNominal) > 0) return null;
                     const a = analisa(l, diskonVal);
                     if (!a) return null;
                     const turun = a.selisih.margin !== null && a.selisih.margin < 0;
@@ -325,7 +349,7 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
               <div className="mt-1.5 grid grid-cols-3 gap-x-2 gap-y-0.5 text-[10px]">
                 <span className="text-slate-400">Harga real</span>
                 <span className="col-span-2 font-semibold text-slate-800">
-                  {rupiah(l.hargaReal)}
+                  {rupiah(l.hargaManual ?? l.hargaReal)}
                   {l.sumberHarga === 'manual' && <span className="ml-1 text-[9px] font-normal text-brand-600">(manual)</span>}
                   {((l.diskonPersen ?? 0) > 0 || (l.diskonNominal ?? 0) > 0) && (
                     <span className="ml-1 text-[9px] font-bold text-rose-600">
@@ -337,15 +361,15 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                 </span>
                 {(() => {
                   const u = usulan(l);
-                  if (!u || u.hargaUsulan === null) return null;
-                  // Acuan: margin aktual vs target (bukan selisih harga).
-                  const kurang = !u.targetTercapai;
-                  const selisihTampil = u.selisih !== null ? Math.abs(u.selisih) : 0;
+                  const r = rekomendasi(l);
+                  if (!u || !r) return null;
+                  const kurang = u.marginAktual === null || u.marginAktual < u.targetMargin;
+                  const selisihTampil = Math.max(0, r.hargaUsulan - (l.hargaManual ?? l.hargaReal ?? 0));
                   return (
                     <>
                       <span className="text-slate-400">Harga usulan</span>
                       <span className="col-span-2 flex flex-wrap items-center gap-1 font-semibold text-brand-700">
-                        {rupiah(u.hargaUsulan)}
+                        {rupiah(r.hargaUsulan)}
                         <span className="text-[9px] font-normal text-slate-400">(target {u.targetMargin}%)</span>
                         {kurang ? (
                           <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-bold text-red-600">

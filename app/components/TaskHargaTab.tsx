@@ -26,6 +26,7 @@ export interface PriceTask {
   completedBy: string | null;
   hargaJualFinal: number | null; // harga yg akhirnya diset user
   catatan: string;
+  buktiUrl?: string;
 }
 
 export interface PriceChangeHistory {
@@ -299,7 +300,9 @@ export default function TaskHargaTab() {
     task: PriceTask;
     hargaFinal: string;
     catatan: string;
+    buktiUrl: string;
   } | null>(null);
+  const [completeError, setCompleteError] = useState('');
 
   const startTask = (task: PriceTask) => {
     setTasks(prev =>
@@ -312,16 +315,25 @@ export default function TaskHargaTab() {
   };
 
   const openComplete = (task: PriceTask) => {
+    setCompleteError('');
     setCompleteForm({
       task,
       hargaFinal: String(task.hargaJualBaru),
       catatan: '',
+      buktiUrl: '',
     });
   };
 
   const completeTask = () => {
     if (!completeForm) return;
-    const { task, hargaFinal, catatan } = completeForm;
+    const { task, hargaFinal, catatan, buktiUrl } = completeForm;
+    try {
+      const url = new URL(buktiUrl.trim());
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('invalid');
+    } catch {
+      setCompleteError('Isi URL bukti yang valid (http atau https).');
+      return;
+    }
     const finalPrice = +hargaFinal || task.hargaJualBaru;
 
     // Update task
@@ -335,6 +347,7 @@ export default function TaskHargaTab() {
             completedBy: user.nama,
             hargaJualFinal: finalPrice,
             catatan: catatan.trim(),
+            buktiUrl: buktiUrl.trim(),
           }
           : t
       )
@@ -992,6 +1005,11 @@ export default function TaskHargaTab() {
                 />
               </label>
 
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">URL bukti perubahan *</span>
+                <input type="url" value={completeForm.buktiUrl} onChange={e => setCompleteForm({ ...completeForm, buktiUrl: e.target.value })} placeholder="https://..." className="rounded-xl border px-3 py-2 text-sm" />
+              </label>
+              {completeError && <p role="alert" className="text-xs text-red-600">{completeError}</p>}
               <label className="flex flex-col gap-1">
                 <span className="text-xs font-semibold text-slate-600">Catatan</span>
                 <input
