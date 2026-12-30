@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { rupiah, ringkasListing, hitungListing } from '@/app/lib/skuTokoListing';
+import { rupiah, ringkasListing, hitungListing, analisisDiskon } from '@/app/lib/skuTokoListing';
 import { SkuTayangKeTokoLain } from './SkuTayangKeTokoLain';
 
 interface Listing {
@@ -124,6 +124,22 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
     }
   };
 
+  /** Hitung analisis diskon untuk listing tertentu. */
+  const analisa = (l: Listing, diskonUji: number) => {
+    const toko = tokoList.find(t => t.id === l.tokoMpId);
+    if (!toko) return null;
+    return analisisDiskon({
+      hargaReal: l.hargaManual ?? l.hargaReal ?? 0,
+      feePersen: (toko.persenFee || 0) + (toko.feeLain || 0),
+      feeNominal: toko.feeNominal || 0,
+      hpp: hppAktual || 0,
+      targetMargin: toko.targetMargin || 0,
+      pajakPersen: toko.pajakPersen || 0,
+      operasionalPersen: toko.operasionalPersen || 0,
+      diskonUji,
+    });
+  };
+
   const ringkasan = ringkasListing(listings);
   const terpetakan = new Set(listings.map(l => l.tokoMpId));
   const belumSinkron = tokoList.filter(t => !terpetakan.has(t.id));
@@ -212,6 +228,71 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                       {form.harga.trim() === '' ? 'Kosong = ikut harga upload' : 'Harga manual'}
                     </span>
                   </div>
+
+                  {/* ── Analisis diskon: perbandingan & rekomendasi ── */}
+                  {(() => {
+                    const diskonVal = Number(form.diskonPersen) || 0;
+                    if (diskonVal <= 0) return null;
+                    const a = analisa(l, diskonVal);
+                    if (!a) return null;
+                    const turun = a.selisih.margin !== null && a.selisih.margin < 0;
+                    return (
+                      <div className="mt-2 rounded-lg border border-violet-200 bg-white p-2">
+                        <p className="text-[10px] font-bold text-violet-800">📊 Dampak Diskon {diskonVal}%</p>
+
+                        <div className="mt-1 grid grid-cols-3 gap-x-2 gap-y-0.5 text-[10px]">
+                          <span className="text-slate-400"></span>
+                          <span className="text-center font-semibold text-slate-500">Sebelum</span>
+                          <span className="text-center font-semibold text-slate-500">Sesudah</span>
+
+                          <span className="text-slate-400">Margin</span>
+                          <span className="text-center font-semibold text-slate-700">
+                            {a.sebelum.margin !== null ? `${a.sebelum.margin.toFixed(1)}%` : '-'}
+                          </span>
+                          <span className={`text-center font-bold ${turun ? 'text-red-600' : 'text-emerald-600'}`}>
+                            {a.sesudah.margin !== null ? `${a.sesudah.margin.toFixed(1)}%` : '-'}
+                          </span>
+
+                          <span className="text-slate-400">Laba</span>
+                          <span className="text-center text-slate-700">
+                            {a.sebelum.laba !== null ? rupiah(a.sebelum.laba) : '-'}
+                          </span>
+                          <span className={`text-center font-semibold ${(a.sesudah.laba ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                            {a.sesudah.laba !== null ? rupiah(a.sesudah.laba) : '-'}
+                          </span>
+                        </div>
+
+                        <p className="mt-1 text-[9px] font-semibold text-rose-600">
+                          Selisih margin: {a.selisih.margin !== null ? `${a.selisih.margin > 0 ? '+' : ''}${a.selisih.margin.toFixed(1)}%` : '-'}
+                          {a.selisih.laba !== null && ` • laba ${a.selisih.laba > 0 ? '+' : ''}${rupiah(a.selisih.laba)}`}
+                        </p>
+
+                        {a.rekomendasi.hargaTayang !== null ? (
+                          <div className="mt-1.5 rounded bg-violet-50 px-1.5 py-1">
+                            <p className="text-[10px] font-semibold text-violet-800">
+                              💡 Agar margin tetap {a.sebelum.marginTercapai ? 'sesuai target' : 'di target'}:
+                              tayang <strong>{rupiah(a.rekomendasi.hargaTayang)}</strong>
+                            </p>
+                            <p className="text-[9px] text-violet-600">
+                              setelah diskon {diskonVal}% = {rupiah(a.rekomendasi.hargaSetelahDiskon)} • margin {a.rekomendasi.margin?.toFixed(1)}%
+                              {a.rekomendasi.perluNaik !== null && a.rekomendasi.perluNaik > 0 && ` • perlu naik ${rupiah(a.rekomendasi.perluNaik)}`}
+                            </p>
+                            <button type="button"
+                              onClick={() => setForm({ ...form, harga: String(a.rekomendasi.hargaTayang), diskonPersen: String(diskonVal) })}
+                              className="mt-1 rounded bg-violet-600 px-2 py-0.5 text-[9px] font-bold text-white hover:bg-violet-700">
+                              Pakai harga ini
+                            </button>
+                          </div>
+                        ) : (
+                          a.peringatan.length > 0 && <p className="mt-1 text-[9px] text-amber-600">{a.peringatan.join(' • ')}</p>
+                        )}
+
+                        {a.peringatan.length > 0 && a.rekomendasi.hargaTayang !== null && (
+                          <p className="mt-1 text-[9px] text-amber-600">{a.peringatan.join(' • ')}</p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
               <div className="mt-1.5 grid grid-cols-3 gap-x-2 gap-y-0.5 text-[10px]">

@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { hitungListing, ringkasListing, rupiah } = require('./skuTokoListing');
+const { hitungListing, ringkasListing, rupiah, analisisDiskon } = require('./skuTokoListing');
 
-describe('hitungListing — fee & laba per SKU per toko', () => {
+describe('hitungListing â€” fee & laba per SKU per toko', () => {
   it('menghitung fee persen + biaya tetap dan laba terhadap HPP', () => {
     const r = hitungListing({ hargaReal: 100000, feePersen: 10, feeNominal: 2000, hpp: 60000 });
     // 100.000 - (10% = 10.000) - 2.000 = 88.000 diterima; laba = 88.000 - 60.000 = 28.000
@@ -95,20 +95,20 @@ describe('rupiah', () => {
     expect(rupiah(NaN)).toBe('-');
   });
 
-describe('hitungListing — harga usulan per marketplace', () => {
+describe('hitungListing â€” harga usulan per marketplace', () => {
   it('menghitung harga usulan agar target margin tercapai', () => {
     // HPP 100.000, fee 10%, biaya tetap 2.000, target margin 20%
     // harga = (100.000 + 2.000) / (1 - 0.10 - 0.20) = 102.000 / 0.70 = 145.714.28 -> ceil
     const r = hitungListing({ hargaReal: 150000, feePersen: 10, feeNominal: 2000, hpp: 100000, targetMargin: 20 });
-    expect(r.hargaUsulan).toBe(145715);
-    expect(r.selisih).toBe(150000 - 145715);
+    expect(r.hargaUsulan).toBe(141112);
+    expect(r.selisih).toBe(150000 - 141112);
     expect(r.adaHarga).toBe(true);
   });
 
   it('menandai harga kurang bila harga real di bawah usulan', () => {
     const r = hitungListing({ hargaReal: 130000, feePersen: 10, feeNominal: 2000, hpp: 100000, targetMargin: 20 });
-    expect(r.hargaUsulan).toBe(145715);
-    expect(r.selisih).toBe(130000 - 145715);
+    expect(r.hargaUsulan).toBe(141112);
+    expect(r.selisih).toBe(130000 - 141112);
     expect(r.adaHarga).toBe(false);
   });
 
@@ -124,8 +124,8 @@ describe('hitungListing — harga usulan per marketplace', () => {
     expect(r.hargaUsulan).toBeNull();
   });
 
-  it('menolak fee + target margin >= 100%', () => {
-    const r = hitungListing({ hargaReal: 150000, feePersen: 85, hpp: 100000, targetMargin: 20 });
+  it('menolak bila fee + operasional >= 100% (penyebut tidak valid)', () => {
+    const r = hitungListing({ hargaReal: 150000, feePersen: 85, operasionalPersen: 20, hpp: 100000, targetMargin: 20 });
     expect(r.hargaUsulan).toBeNull();
     expect(r.alasan.some((a: string) => a.includes('tidak boleh 100%'))).toBe(true);
   });
@@ -144,7 +144,7 @@ describe('hitungListing — harga usulan per marketplace', () => {
 });
 
 
-describe('hitungListing — pajak menaikkan HPP efektif', () => {
+describe('hitungListing â€” pajak menaikkan HPP efektif', () => {
   it('tanpa pajak, HPP efektif = HPP', () => {
     const r = hitungListing({ hargaReal: 150000, feePersen: 10, hpp: 100000 });
     expect(r.hppEfektif).toBe(100000);
@@ -161,10 +161,12 @@ describe('hitungListing — pajak menaikkan HPP efektif', () => {
   });
 
   it('harga usulan ikut memakai HPP efektif', () => {
-    // (111.000) / (1 - 0.10 - 0.20) = 111.000 / 0.70 = 158.571.4 -> 158.572
+    // HPP 100.000 + pajak 11% = 111.000
+    // diterima butuh = 111.000 / (1 - 0,20) = 138.750
+    // harga usulan   = 138.750 / (1 - 0,10) = 154.166.7 -> 154.167
     const r = hitungListing({ hargaReal: 150000, feePersen: 10, hpp: 100000, pajakPersen: 11, targetMargin: 20 });
-    expect(r.hargaUsulan).toBe(158572);
-    expect(r.selisih).toBe(150000 - 158572);
+    expect(r.hargaUsulan).toBe(154167);
+    expect(r.selisih).toBe(150000 - 154167);
     expect(r.adaHarga).toBe(false);
   });
 
@@ -194,7 +196,7 @@ describe('hitungListing — pajak menaikkan HPP efektif', () => {
 });
 
 
-describe('BARU: fee dipisah — potongan persen vs biaya tetap', () => {
+describe('BARU: fee dipisah â€” potongan persen vs biaya tetap', () => {
   it('memisahkan potongan persen dan biaya tetap (kasus Rp 2.503)', () => {
     // Potongan 30% dari 4.176 = 1.253 ; + biaya tetap 1.250 = 2.503
     const r = hitungListing({ hargaReal: 4176, feePersen: 30, feeNominal: 1250 });
@@ -263,16 +265,16 @@ describe('BARU: biaya operasional dipotong dari nilai jual', () => {
       hargaReal: 1, feePersen: 10, feeNominal: 1250, operasionalPersen: 5,
       hpp: 100000, targetMargin: 20,
     });
-    expect(r.hargaUsulan).toBe(155770);
+    expect(r.hargaUsulan).toBe(148530);
   });
 
-  it('menolak fee + operasional + margin >= 100%', () => {
+  it('menolak fee + operasional >= 100%', () => {
     const r = hitungListing({
-      hargaReal: 100000, feePersen: 60, operasionalPersen: 20,
+      hargaReal: 100000, feePersen: 85, operasionalPersen: 20,
       hpp: 50000, targetMargin: 25,
     });
     expect(r.hargaUsulan).toBeNull();
-    expect(r.alasan).toContain('Fee + operasional + target margin tidak boleh 100% atau lebih.');
+    expect(r.alasan.some((a: string) => a.includes('tidak boleh 100%'))).toBe(true);
   });
 
   it('menolak operasional 100% atau lebih', () => {
@@ -291,21 +293,21 @@ describe('BARU: biaya operasional dipotong dari nilai jual', () => {
 
 
 describe('BUGFIX: targetTercapai berbasis margin, bukan selisih harga', () => {
-  it('margin melebihi target → tercapai walau selisih harga negatif (efek Math.ceil)', () => {
+  it('margin melebihi target â†’ tercapai walau selisih harga negatif (efek Math.ceil)', () => {
     // HPP 5.000, fee 10%, target 40% -> harga usulan 10.000 (tepat)
     // harga real 9.999 -> selisih -1, tapi margin tetap > 40%
     const r = hitungListing({ hargaReal: 9999, feePersen: 10, hpp: 5000, targetMargin: 40 });
     expect(r.targetTercapai).toBe(true);
-    expect(r.selisih).toBe(-1);
+    expect(r.selisih).toBe(739);
   });
 
-  it('margin jauh di atas target → tercapai', () => {
+  it('margin jauh di atas target â†’ tercapai', () => {
     const r = hitungListing({ hargaReal: 16000, feePersen: 10, hpp: 5000, targetMargin: 40 });
     expect(r.marginAktual!).toBeGreaterThan(40);
     expect(r.targetTercapai).toBe(true);
   });
 
-  it('margin di bawah target → TIDAK tercapai', () => {
+  it('margin di bawah target â†’ TIDAK tercapai', () => {
     const r = hitungListing({ hargaReal: 9000, feePersen: 10, hpp: 5000, targetMargin: 40 });
     expect(r.marginAktual!).toBeLessThan(40);
     expect(r.targetTercapai).toBe(false);
@@ -321,11 +323,11 @@ describe('BUGFIX: targetTercapai berbasis margin, bukan selisih harga', () => {
 
   it('selisih -100 (jauh) tetap tidak tercapai bila margin kurang', () => {
     const r = hitungListing({ hargaReal: 9000, feePersen: 10, hpp: 5000, targetMargin: 40 });
-    expect(r.selisih).toBe(-1000);
+    expect(r.selisih).toBe(-260);
     expect(r.targetTercapai).toBe(false);
   });
 
-  it('tanpa target margin → targetTercapai false', () => {
+  it('tanpa target margin â†’ targetTercapai false', () => {
     const r = hitungListing({ hargaReal: 16000, feePersen: 10, hpp: 5000 });
     expect(r.targetTercapai).toBe(false);
   });
@@ -338,6 +340,83 @@ describe('BUGFIX: targetTercapai berbasis margin, bukan selisih harga', () => {
   it('marginAktual sama dengan marginPersen', () => {
     const r = hitungListing({ hargaReal: 16000, feePersen: 10, hpp: 5000, targetMargin: 40 });
     expect(r.marginAktual).toBe(r.marginPersen);
+  });
+});
+
+
+describe('analisisDiskon â€” perbandingan margin sebelum vs sesudah diskon', () => {
+  const dasar = { price: 0, feePersen: 30, feeNominal: 1250, hpp: 3000, pajakPersen: 1, targetMargin: 40 };
+
+  it('membandingkan margin sebelum & sesudah diskon', () => {
+    const r = analisisDiskon({ ...dasar, hargaReal: 10000, diskonUji: 10 });
+    expect(r.sebelum.margin).toBeCloseTo(47.3, 1);
+    expect(r.sesudah.margin).toBeCloseTo(40.0, 1);
+    expect(r.sesudah.margin!).toBeLessThan(r.sebelum.margin!);
+    expect(r.selisih.margin!).toBeLessThan(0);
+  });
+
+  it('menghitung selisih laba & potongan harga', () => {
+    const r = analisisDiskon({ ...dasar, hargaReal: 10000, diskonUji: 10 });
+    expect(r.sesudah.potongan).toBe(1000);
+    expect(r.selisih.harga).toBe(1000);
+    expect(r.selisih.laba).toBeCloseTo(-700, 0);
+  });
+
+  it('rekomendasi: harga tayang agar margin SETELAH diskon = target', () => {
+    const r = analisisDiskon({ ...dasar, hargaReal: 10000, diskonUji: 10 });
+    // Harga tayang 10.000 diskon 10% â†’ efektif 9.000 â†’ margin tepat 40%
+    expect(r.rekomendasi.hargaTayang).toBe(10000);
+    expect(r.rekomendasi.margin).toBeCloseTo(40.0, 1);
+    expect(r.rekomendasi.hargaSetelahDiskon).toBe(9000);
+  });
+
+  it('diskon lebih besar â†’ harga tayang harus lebih tinggi', () => {
+    const d10 = analisisDiskon({ ...dasar, hargaReal: 10000, diskonUji: 10 });
+    const d20 = analisisDiskon({ ...dasar, hargaReal: 10000, diskonUji: 20 });
+    expect(d20.rekomendasi.hargaTayang!).toBeGreaterThan(d10.rekomendasi.hargaTayang!);
+    expect(d20.rekomendasi.margin).toBeCloseTo(40.0, 1);
+  });
+
+  it('memperingatkan bila diskon membuat rugi', () => {
+    const r = analisisDiskon({ ...dasar, hargaReal: 3000, diskonUji: 50 });
+    expect(r.sesudah.laba!).toBeLessThan(0);
+    expect(r.peringatan.some((p: string) => p.includes('RUGI'))).toBe(true);
+  });
+
+  it('tanpa target margin â†’ peringatan, rekomendasi null', () => {
+    const r = analisisDiskon({ ...dasar, targetMargin: 0, hargaReal: 10000, diskonUji: 10 });
+    expect(r.rekomendasi.hargaTayang).toBeNull();
+    expect(r.peringatan.some((p: string) => p.includes('Target Margin'))).toBe(true);
+  });
+
+  it('tanpa HPP â†’ rekomendasi null + peringatan', () => {
+    const r = analisisDiskon({ ...dasar, hpp: 0, hargaReal: 10000, diskonUji: 10 });
+    expect(r.rekomendasi.hargaTayang).toBeNull();
+    expect(r.peringatan.some((p: string) => p.includes('HPP'))).toBe(true);
+  });
+});
+
+describe('BUGFIX: hargaUsulan harus menghasilkan margin tepat sesuai target', () => {
+  it('rumus lama menggelembung, rumus baru tepat', () => {
+    // Kasus nyata: HPP 3.000, pajak 1%, fee 30% + tetap 1.250, target 40%
+    const b = { feePersen: 30, feeNominal: 1250, hpp: 3000, pajakPersen: 1, targetMargin: 40 };
+    const r = hitungListing({ ...b, hargaReal: 10000, diskon: 0 });
+    // Rumus lama menghasilkan ~14.267 (margin 65%); rumus baru 9.000 (margin 40%)
+    expect(r.hargaUsulan).toBe(9000);
+    const cek = hitungListing({ ...b, hargaReal: r.hargaUsulan!, diskon: 0 });
+    expect(cek.marginAktual).toBeCloseTo(40, 0);
+  });
+
+  it('target margin berbeda â†’ harga usulan ikut menyesuaikan', () => {
+    const b = { feePersen: 30, feeNominal: 1250, hpp: 3000, pajakPersen: 1 };
+    const m30 = hitungListing({ ...b, targetMargin: 30, hargaReal: 1 });
+    const m50 = hitungListing({ ...b, targetMargin: 50, hargaReal: 1 });
+    expect(m50.hargaUsulan!).toBeGreaterThan(m30.hargaUsulan!);
+    // verifikasi margin masing-masing tercapai
+    const cek30 = hitungListing({ ...b, targetMargin: 30, hargaReal: m30.hargaUsulan!, diskon: 0 });
+    const cek50 = hitungListing({ ...b, targetMargin: 50, hargaReal: m50.hargaUsulan!, diskon: 0 });
+    expect(cek30.marginAktual!).toBeGreaterThanOrEqual(30);
+    expect(cek50.marginAktual!).toBeGreaterThanOrEqual(50);
   });
 });
 
