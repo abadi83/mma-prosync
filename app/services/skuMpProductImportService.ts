@@ -186,7 +186,11 @@ export async function importProdukMarketplace(
   // langkah ini statusnya akan tertinggal "tayang" selamanya.
   let ditandaiHilang = 0;
   try {
-    ditandaiHilang = await tandaiHilang(parse.items.map(i => i.skuMp), tokoMpId, owner);
+    const hasilHilang = await tandaiHilang(parse.items.map(i => i.skuMp), tokoMpId, owner);
+    ditandaiHilang = hasilHilang.ditandai;
+    if (hasilHilang.dibatalkan && hasilHilang.alasan) {
+      pesan.push(hasilHilang.alasan);
+    }
   } catch (err: any) {
     pesan.push(`Gagal menandai produk hilang: ${err?.message || err}`);
   }

@@ -246,31 +246,56 @@ export async function hitungUlangListing(tokoMpId?: string, tokoOwnerId?: string
  * nonaktif akan tetap tercatat "tayang" selamanya karena tidak pernah disebut
  * di file mana pun.
  *
- * Aturan aman:
- *  - Hanya menyentuh listing milik toko marketplace yang di-upload.
- *  - Listing yang stok terakhirnya > 0 tetap disimpan (tidak dihapus), hanya
- *    `tayang` diubah menjadi false + `terakhir_sync` diperbarui.
- *  - Bila daftar SKU yang di-upload kosong, tidak ada yang ditandai (mencegah
- *    seluruh listing mati gara-gara file kosong).
+ * PENGAMAN (penting):
+ *  - File kosong -> tidak menandai apa pun.
+ *  - Bila file hanya memuat SEBAGIAN kecil produk (mis. upload 10 dari 2000),
+ *    penandaan dibatalkan karena hampir pasti file-nya tidak lengkap.
+ *    Batas: maksimum 60% listing boleh ditandai dalam satu upload.
  *
  * @param skuMpYangAda  daftar SKU marketplace yang muncul di file
- * @returns jumlah listing yang ditandai tidak tayang
+ * @returns {{ ditandai: number, dibatalkan: boolean, alasan: string }}
  */
 export async function tandaiHilang(
   skuMpYangAda: string[],
   tokoMpId: string,
   tokoOwnerId?: string
-): Promise<number> {
+): Promise<{ ditandai: number; dibatalkan: boolean; alasan: string }> {
   const owner = tokoOwnerId || DEFAULT_TOKO;
   const ada = (Array.isArray(skuMpYangAda) ? skuMpYangAda : [])
     .map(s => String(s || '').trim().toUpperCase())
     .filter(Boolean);
 
   // File kosong: jangan tandai apa pun.
-  if (ada.length === 0) return 0;
+  if (ada.length === 0) {
+    return { ditandai: 0, dibatalkan: true, alasan: 'File tidak memuat SKU.' };
+  }
 
-  // PERHATIAN: `x <> ALL('{}')` bernilai TRUE di PostgreSQL, sehingga array kosong
-  // akan menandai SEMUA listing. Tambahkan syarat panjang array agar aman.
+  // Hitung listing tayang yang akan terdampak sebelum mengubah apa pun.
+  const { rows } = await query(
+    `SELECT
+        COUNT(*)::int AS total_tayang,
+        COUNT(*) FILTER (WHERE UPPER(COALESCE(sku_mp,'')) <> ALL($3::text[]))::int AS akan_hilang
+       FROM sku_toko_listing
+      WHERE toko_id = $1 AND toko_mp_id = $2 AND tayang = TRUE`,
+    [owner, tokoMpId, ada]
+  );
+  const totalTayang = Number(rows[0]?.total_tayang || 0);
+  const akanHilang = Number(rows[0]?.akan_hilang || 0);
+
+  // Pengaman: file kemungkinan tidak lengkap. Upload parsial tidak boleh
+  // mematikan sebagian besar listing.
+  const BATAS = 0.6; // maksimum 60%
+  if (totalTayang > 0 && akanHilang / totalTayang > BATAS) {
+    return {
+      ditandai: 0,
+      dibatalkan: true,
+      alasan:
+        `Dibatalkan: ${akanHilang} dari ${totalTayang} listing (${Math.round((akanHilang / totalTayang) * 100)}%) ` +
+        `akan jadi tidak tayang. Kemungkinan file hanya memuat sebagian produk. ` +
+        `Upload semua file batch sekaligus, atau periksa kelengkapan export.`,
+    };
+  }
+
   const { rowCount } = await query(
     `UPDATE sku_toko_listing
         SET tayang = FALSE, updated_at = NOW()
@@ -281,7 +306,8 @@ export async function tandaiHilang(
         AND UPPER(COALESCE(sku_mp, '')) <> ALL($3::text[])`,
     [owner, tokoMpId, ada]
   );
-  return rowCount || 0;
+
+  return { ditandai: rowCount || 0, dibatalkan: false, alasan: '' };
 }
 
 /** Daftar listing yang ditandai tidak tayang karena tidak ada di file terakhir (maks 100). */
