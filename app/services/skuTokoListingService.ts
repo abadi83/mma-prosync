@@ -1,4 +1,4 @@
-import { query } from '@/lib/db';
+import { query, queryRow } from '@/lib/db';
 import { hitungListing } from '@/app/lib/skuTokoListing';
 
 export interface SkuTokoListing {
@@ -21,6 +21,12 @@ export interface SkuTokoListing {
   tayang: boolean;
   sumber: string;
   terakhirSync: string;
+  /** Harga manual yang ditetapkan user (null = ikut upload). */
+  hargaManual: number | null;
+  diskonPersen: number;
+  diskonNominal: number;
+  /** 'upload' = dari file, 'manual' = ditetapkan user. */
+  sumberHarga: string;
 }
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
@@ -48,6 +54,10 @@ function mapRow(row: any): SkuTokoListing {
     tayang: row.tayang !== false,
     sumber: row.sumber || 'upload',
     terakhirSync: row.terakhir_sync ? new Date(row.terakhir_sync).toISOString() : '',
+    hargaManual: row.harga_manual === null || row.harga_manual === undefined ? null : Number(row.harga_manual),
+    diskonPersen: Number(row.diskon_persen || 0),
+    diskonNominal: Number(row.diskon_nominal || 0),
+    sumberHarga: row.sumber_harga || 'upload',
   };
 }
 
@@ -329,6 +339,96 @@ export async function getHilang(tokoMpId: string, tokoOwnerId?: string): Promise
     hargaReal: r.harga_real === null ? null : Number(r.harga_real),
     laba: r.laba === null ? null : Number(r.laba),
   }));
+}
+
+export interface EditHargaInput {
+  /** Harga tayang manual. null/undefined = kembali ke harga upload. */
+  hargaManual?: number | null;
+  diskonPersen?: number;
+  diskonNominal?: number;
+}
+
+/**
+ * Ubah harga tayang & diskon untuk SATU listing (satu SKU di satu toko).
+ *
+ * Harga efektif = (hargaManual ?? hargaReal) − (persen × harga) − nominal
+ * Laba & margin dihitung ulang dari harga efektif tersebut, memakai setelan
+ * toko terkini (fee, pajak, operasional).
+ *
+ * Aman: hanya menyentuh baris yang diberikan; status tayang & harga upload tetap.
+ */
+export async function editHargaListing(
+  listingId: string,
+  data: EditHargaInput,
+  tokoOwnerId?: string
+): Promise<SkuTokoListing | null> {
+  const owner = tokoOwnerId || DEFAULT_TOKO;
+
+  const existing = await queryRow(
+    `SELECT l.*, k.persen_fee, k.fee_lain, k.fee_nominal, k.pajak_persen,
+            k.operasional_persen, k.target_margin_persen
+       FROM sku_toko_listing l
+       JOIN marketplace_toko k ON k.id = l.toko_mp_id
+      WHERE l.id = $1 AND l.toko_id = $2`,
+    [listingId, owner]
+  );
+  if (!existing) return null;
+
+  // Harga dasar: manual bila ada, selain itu harga dari upload.
+  const hargaDasar = data.hargaManual !== undefined && data.hargaManual !== null
+    ? Number(data.hargaManual)
+    : Number(existing.harga_real || 0);
+  if (!Number.isFinite(hargaDasar) || hargaDasar < 0) return null;
+
+  const persen = data.diskonPersen !== undefined ? Number(data.diskonPersen) : Number(existing.diskon_persen || 0);
+  const nominal = data.diskonNominal !== undefined ? Number(data.diskonNominal) : Number(existing.diskon_nominal || 0);
+  if (!Number.isFinite(persen) || persen < 0 || persen > 100) return null;
+  if (!Number.isFinite(nominal) || nominal < 0) return null;
+
+  // Diskon efektif = persen × harga dasar + nominal, tidak boleh melebihi harga.
+  const potonganPersen = Math.round(hargaDasar * persen / 100);
+  const totalDiskon = Math.min(hargaDasar, potonganPersen + nominal);
+  const hargaEfektif = Math.max(0, hargaDasar - totalDiskon);
+
+  // HPP dari master (fallback ke snapshot).
+  const { rows: hppRows } = await query(
+    'SELECT harga_beli_baru FROM sku_master WHERE id = $1',
+    [existing.sku_id]
+  );
+  const hpp = Number(hppRows[0]?.harga_beli_baru) > 0
+    ? Number(hppRows[0].harga_beli_baru)
+    : Number(existing.hpp_snapshot || 0);
+
+  const hit = hitungListing({
+    hargaReal: hargaEfektif,
+    feePersen: (Number(existing.persen_fee) || 0) + (Number(existing.fee_lain) || 0),
+    feeNominal: Number(existing.fee_nominal) || 0,
+    hpp,
+    targetMargin: Number(existing.target_margin_persen) || 0,
+    pajakPersen: Number(existing.pajak_persen) || 0,
+    operasionalPersen: Number(existing.operasional_persen) || 0,
+  });
+
+  await query(
+    `UPDATE sku_toko_listing
+        SET harga_manual = $1, diskon_persen = $2, diskon_nominal = $3,
+            sumber_harga = $4, harga_setelah_diskon = $5,
+            fee_persen = $6, fee_nominal = $7, hpp_snapshot = $8,
+            laba = $9, margin_persen = $10, updated_at = NOW()
+      WHERE id = $11 AND toko_id = $12`,
+    [
+      data.hargaManual === undefined || data.hargaManual === null ? null : hargaDasar,
+      persen, nominal,
+      data.hargaManual === undefined || data.hargaManual === null ? 'upload' : 'manual',
+      hargaEfektif,
+      hit.feePersen, hit.feeTotal, hit.hppEfektif,
+      hit.laba, hit.marginPersen,
+      listingId, owner,
+    ]
+  );
+
+  const saved = await getListingBySku(existing.sku_id, owner);
+  return saved.find(l => l.id === listingId) || null;
 }
 
 /** Hapus satu listing (mis. SKU tidak lagi tayang di toko itu). */

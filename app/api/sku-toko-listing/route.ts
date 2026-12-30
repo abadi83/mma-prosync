@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { AUTH_COOKIE, verifyAuthToken } from '@/app/lib/authToken';
-import { getListingBySku, getListingByToko, getListingRingkas, upsertListing, deleteListing } from '@/app/services/skuTokoListingService';
+import { getListingBySku, getListingByToko, getListingRingkas, upsertListing, editHargaListing, deleteListing } from '@/app/services/skuTokoListingService';
 
 export const dynamic = 'force-dynamic';
 const json = (data: any, status = 200) => NextResponse.json(data, { status });
@@ -80,6 +80,38 @@ export async function POST(request: Request) {
   } catch (err: any) {
     console.error('POST /api/sku-toko-listing error:', err?.message);
     return json({ error: 'Gagal menyimpan data tayang marketplace' }, 500);
+  }
+}
+
+/**
+ * PUT /api/sku-toko-listing — ubah harga & diskon satu listing.
+ * Body: { id, hargaManual?, diskonPersen?, diskonNominal? }
+ */
+export async function PUT(request: Request) {
+  try {
+    const payload = getPayload(request);
+    if (!payload) return json({ error: 'Sesi berakhir. Silakan login ulang.' }, 401);
+
+    const body = await request.json();
+    const id = String(body?.id || '').trim();
+    if (!id) return json({ error: 'id wajib diisi.' }, 400);
+
+    const item = await editHargaListing(
+      id,
+      {
+        hargaManual: body?.hargaManual === undefined || body?.hargaManual === null || body?.hargaManual === ''
+          ? null
+          : Number(body.hargaManual),
+        diskonPersen: body?.diskonPersen === undefined ? undefined : Number(body.diskonPersen),
+        diskonNominal: body?.diskonNominal === undefined ? undefined : Number(body.diskonNominal),
+      },
+      payload.tokoId
+    );
+    if (!item) return json({ error: 'Data tidak ditemukan atau nilai tidak valid.' }, 404);
+    return json({ success: true, item });
+  } catch (err: any) {
+    console.error('PUT /api/sku-toko-listing error:', err?.message);
+    return json({ error: 'Gagal mengubah harga' }, 500);
   }
 }
 

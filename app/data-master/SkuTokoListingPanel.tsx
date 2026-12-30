@@ -19,6 +19,10 @@ interface Listing {
   marginPersen: number | null;
   tayang: boolean;
   terakhirSync: string;
+  hargaManual?: number | null;
+  diskonPersen?: number;
+  diskonNominal?: number;
+  sumberHarga?: string;
   /** Harga usulan dihitung di klien dari HPP + fee toko + target margin. */
   hargaUsulan?: number | null;
   selisih?: number | null;
@@ -61,6 +65,10 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
   const [listings, setListings] = useState<Listing[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
+  /** Listing yang sedang diedit + nilai form-nya. */
+  const [editId, setEditId] = useState<string | null>(null);
+  const [form, setForm] = useState({ harga: '', diskonPersen: '', diskonNominal: '' });
+  const [menyimpan, setMenyimpan] = useState(false);
 
   const load = useCallback(async () => {
     if (!skuId) { setListings([]); return; }
@@ -79,6 +87,42 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
   }, [skuId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  /** Buka form edit harga untuk satu listing. */
+  const bukaEdit = (l: Listing) => {
+    setEditId(l.id);
+    setForm({
+      harga: String(l.hargaManual ?? l.hargaReal ?? ''),
+      diskonPersen: String(l.diskonPersen ?? 0),
+      diskonNominal: String(l.diskonNominal ?? 0),
+    });
+  };
+
+  /** Simpan harga & diskon listing yang sedang diedit. */
+  const simpanEdit = async () => {
+    if (!editId) return;
+    setMenyimpan(true); setErr('');
+    try {
+      const res = await fetch('/api/sku-toko-listing', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editId,
+          hargaManual: form.harga.trim() === '' ? null : Number(form.harga),
+          diskonPersen: Number(form.diskonPersen) || 0,
+          diskonNominal: Number(form.diskonNominal) || 0,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) { setErr(d?.error || 'Gagal menyimpan harga.'); return; }
+      setEditId(null);
+      await load();
+    } catch {
+      setErr('Gagal menyimpan harga.');
+    } finally {
+      setMenyimpan(false);
+    }
+  };
 
   const ringkasan = ringkasListing(listings);
   const terpetakan = new Set(listings.map(l => l.tokoMpId));
@@ -131,10 +175,58 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                 <span className={`ml-auto rounded-full px-1.5 py-0.5 text-[9px] font-bold ${l.tayang ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}`}>
                   {l.tayang ? '✅ Tayang' : '⏸ Tidak tayang'}
                 </span>
+                <button type="button" onClick={() => bukaEdit(l)} title="Edit harga & diskon toko ini"
+                  className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-brand-100 hover:text-brand-700">✏️</button>
               </div>
+
+              {/* ── Form edit harga per toko ── */}
+              {editId === l.id && (
+                <div className="mt-2 rounded-lg border border-brand-200 bg-brand-50/50 p-2">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[9px] font-semibold text-slate-500">Harga Tayang</span>
+                      <input type="number" value={form.harga}
+                        onChange={e => setForm({ ...form, harga: e.target.value })}
+                        placeholder={String(l.hargaReal ?? 0)} className="rounded border px-1.5 py-1 text-[11px]" />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[9px] font-semibold text-slate-500">Diskon %</span>
+                      <input type="number" value={form.diskonPersen}
+                        onChange={e => setForm({ ...form, diskonPersen: e.target.value })}
+                        placeholder="0" className="rounded border px-1.5 py-1 text-[11px]" />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[9px] font-semibold text-slate-500">Diskon Rp</span>
+                      <input type="number" value={form.diskonNominal}
+                        onChange={e => setForm({ ...form, diskonNominal: e.target.value })}
+                        placeholder="0" className="rounded border px-1.5 py-1 text-[11px]" />
+                    </label>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <button type="button" onClick={() => void simpanEdit()} disabled={menyimpan}
+                      className="rounded bg-brand-500 px-2 py-1 text-[10px] font-bold text-white hover:bg-brand-700 disabled:opacity-50">
+                      {menyimpan ? '⏳' : '✓ Simpan'}
+                    </button>
+                    <button type="button" onClick={() => setEditId(null)} className="text-[10px] text-slate-500">Batal</button>
+                    <span className="ml-auto text-[9px] text-slate-400">
+                      {form.harga.trim() === '' ? 'Kosong = ikut harga upload' : 'Harga manual'}
+                    </span>
+                  </div>
+                </div>
+              )}
               <div className="mt-1.5 grid grid-cols-3 gap-x-2 gap-y-0.5 text-[10px]">
                 <span className="text-slate-400">Harga real</span>
-                <span className="col-span-2 font-semibold text-slate-800">{rupiah(l.hargaReal)}</span>
+                <span className="col-span-2 font-semibold text-slate-800">
+                  {rupiah(l.hargaReal)}
+                  {l.sumberHarga === 'manual' && <span className="ml-1 text-[9px] font-normal text-brand-600">(manual)</span>}
+                  {((l.diskonPersen ?? 0) > 0 || (l.diskonNominal ?? 0) > 0) && (
+                    <span className="ml-1 text-[9px] font-bold text-rose-600">
+                      −{(l.diskonPersen ?? 0) > 0 ? `${l.diskonPersen}%` : ''}
+                      {(l.diskonPersen ?? 0) > 0 && (l.diskonNominal ?? 0) > 0 ? ' + ' : ''}
+                      {(l.diskonNominal ?? 0) > 0 ? rupiah(l.diskonNominal!) : ''}
+                    </span>
+                  )}
+                </span>
                 {(() => {
                   const u = usulan(l);
                   if (!u || u.hargaUsulan === null) return null;
