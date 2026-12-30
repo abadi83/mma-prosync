@@ -53,6 +53,12 @@ export async function getSkuByCode(sku: string, tokoId?: string): Promise<SkuIte
   return row ? mapRow(row) : null;
 }
 
+/** Ambil satu SKU berdasarkan id (dipakai form SKU Produksi saat mode ubah). */
+export async function getSkuById(id: string, tokoId?: string): Promise<SkuItem | null> {
+  const row = await queryRow(`${SELECT_SQL} WHERE toko_id = $1 AND id = $2`, [tokoId || DEFAULT_TOKO, id]);
+  return row ? mapRow(row) : null;
+}
+
 /** Ambil gambar SKU per kode (terpisah dari getAllSku supaya localStorage tidak membengkak) */
 export async function getSkuGambarMap(skus: string[], tokoId?: string): Promise<Record<string, string | null>> {
   if (!skus || skus.length === 0) return {};
@@ -156,8 +162,25 @@ export async function createSku(
 }
 
 export async function updateSku(id: string, data: Partial<SkuItem>, tokoId?: string): Promise<SkuItem | null> {
-  const existing = await queryRow('SELECT * FROM sku_master WHERE id = $1 AND toko_id = $2', [id, tokoId || DEFAULT_TOKO]);
+  const owner = tokoId || DEFAULT_TOKO;
+  const existing = await queryRow('SELECT * FROM sku_master WHERE id = $1 AND toko_id = $2', [id, owner]);
   if (!existing) return null;
+
+  // Ganti kode SKU (mode ubah SKU Produksi) tidak boleh bentrok dengan SKU lain.
+  // Dicek lebih dulu supaya pesannya jelas, bukan error constraint dari DB.
+  const kodeBaru = typeof data.sku === 'string' ? data.sku.trim() : '';
+  if (kodeBaru && kodeBaru.toUpperCase() !== String(existing.sku || '').toUpperCase()) {
+    const bentrok = await queryRow(
+      'SELECT id FROM sku_master WHERE toko_id = $1 AND UPPER(sku) = UPPER($2) AND id <> $3 LIMIT 1',
+      [owner, kodeBaru, id]
+    );
+    if (bentrok) {
+      const err: any = new Error(`SKU "${kodeBaru}" sudah dipakai SKU lain. Gunakan kode berbeda.`);
+      err.code = 'SKU_DUPLIKAT';
+      throw err;
+    }
+  }
+
   const sets: string[] = []; const vals: any[] = []; let i = 1;
   const add = (col: string, val: any) => { sets.push(`${col} = $${i++}`); vals.push(val); };
   if (data.sku !== undefined) add('sku', data.sku); if (data.nama !== undefined) add('nama', data.nama);

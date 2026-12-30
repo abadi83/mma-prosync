@@ -15,25 +15,34 @@ function getPayload(request: Request) {
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
 
 /**
- * GET /api/sku-master/cek-duplikat?sku=XXX
+ * GET /api/sku-master/cek-duplikat?sku=XXX[&abaikan=<uuid>]
  *
  * Cek apakah kode SKU sudah dipakai, dan beri saran kode alternatif.
- * Dipakai saat membuat SKU baru (mencegah duplikat & bentrok).
+ * `abaikan` = id SKU yang sedang diubah: kode milik SKU itu sendiri tidak
+ * dianggap bentrok, sehingga mode ubah SKU Produksi bisa memakai kode yang sama.
  */
 export async function GET(request: Request) {
   try {
     const payload = getPayload(request);
     if (!payload) return json({ error: 'Sesi berakhir. Silakan login ulang.' }, 401);
 
-    const sku = String(new URL(request.url).searchParams.get('sku') || '').trim();
+    const { searchParams } = new URL(request.url);
+    const sku = String(searchParams.get('sku') || '').trim();
     if (!sku) return json({ error: 'sku wajib diisi.' }, 400);
+    const abaikanId = String(searchParams.get('abaikan') || '').trim();
 
     const owner = payload.tokoId || DEFAULT_TOKO;
 
-    // 1. Cek persis
+    // 1. Cek persis (kecuali SKU yang sedang diubah). `abaikan` hanya dipakai bila
+    //    berupa UUID — nilai lain diabaikan agar query tidak error cast.
+    const abaikanUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(abaikanId)
+      ? abaikanId
+      : null;
     const { rows: persis } = await query(
-      'SELECT id, sku, nama FROM sku_master WHERE toko_id = $1 AND UPPER(sku) = UPPER($2) LIMIT 1',
-      [owner, sku]
+      `SELECT id, sku, nama FROM sku_master
+        WHERE toko_id = $1 AND UPPER(sku) = UPPER($2) AND ($3::uuid IS NULL OR id <> $3::uuid)
+        LIMIT 1`,
+      [owner, sku, abaikanUuid]
     );
 
     // 2. Cek kemiripan (awalan sama) untuk saran. Wildcard di input di-escape agar
@@ -42,8 +51,9 @@ export async function GET(request: Request) {
     const { rows: mirip } = await query(
       `SELECT sku, nama FROM sku_master
         WHERE toko_id = $1 AND UPPER(sku) LIKE UPPER($2) AND UPPER(sku) <> UPPER($3)
+          AND ($4::uuid IS NULL OR id <> $4::uuid)
         ORDER BY LENGTH(sku) LIMIT 5`,
-      [owner, awalan, sku]
+      [owner, awalan, sku, abaikanUuid]
     );
 
     // 3. Saran suffix: suffix lama dibuang dulu supaya tidak menumpuk

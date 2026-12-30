@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAllSku, createSku, updateSku, deleteSku, bulkUpsertSku, SkuItem } from '@/app/services/skuMasterService';
+import { getAllSku, getSkuById, createSku, updateSku, deleteSku, bulkUpsertSku, SkuItem } from '@/app/services/skuMasterService';
 import { AUTH_COOKIE, verifyAuthToken } from '@/app/lib/authToken';
 
 export const dynamic = 'force-dynamic';
@@ -8,17 +8,32 @@ function apiJson(data: any, status = 200) {
   return NextResponse.json(data, { status });
 }
 
-/** Toko milik sesi login (undefined = pakai DEFAULT_TOKO seperti sebelumnya). */
-function tokoSesi(request: Request): string | undefined {
+function getPayload(request: Request) {
   const cookieHeader = request.headers.get('cookie') || '';
   const token = cookieHeader.match(new RegExp(`(?:^|;\\s*)${AUTH_COOKIE}=([^;]*)`))?.[1];
-  const payload = verifyAuthToken(token);
-  return payload?.tokoId || undefined;
+  return verifyAuthToken(token);
 }
 
-export async function GET() {
+/** Toko milik sesi login (undefined = pakai DEFAULT_TOKO seperti sebelumnya). */
+function tokoSesi(request: Request): string | undefined {
+  return getPayload(request)?.tokoId || undefined;
+}
+
+/**
+ * GET /api/sku-master -> seluruh SKU milik toko sesi.
+ * `?cek=<uuid>` -> hanya identitas satu SKU (dipakai form SKU Produksi saat mode
+ * ubah, supaya tidak perlu mengunduh seluruh katalog).
+ */
+export async function GET(request: Request) {
   try {
-    const items = await getAllSku();
+    const owner = tokoSesi(request);
+    const cekId = new URL(request.url).searchParams.get('cek');
+    if (cekId) {
+      const item = await getSkuById(cekId, owner);
+      if (!item) return apiJson({ error: 'SKU tidak ditemukan' }, 404);
+      return apiJson(item);
+    }
+    const items = await getAllSku(owner);
     return apiJson(items);
   } catch (err: any) {
     console.error('GET /api/sku-master error:', err?.message);
@@ -51,10 +66,13 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const { id, ...rest } = body;
     if (!id) return apiJson({ error: 'id wajib diisi' }, 400);
-    const item = await updateSku(id, rest);
+    // Toko sesi wajib ikut: tanpa ini SKU milik toko lain tidak akan ditemukan
+    // (404) sehingga perubahan dari form SKU Produksi tidak tersimpan.
+    const item = await updateSku(id, rest, tokoSesi(request));
     if (!item) return apiJson({ error: 'SKU tidak ditemukan' }, 404);
     return apiJson({ success: true, item });
   } catch (err: any) {
+    if (err?.code === 'SKU_DUPLIKAT') return apiJson({ error: err.message }, 409);
     console.error('PUT /api/sku-master error:', err?.message);
     return apiJson({ error: 'Gagal mengupdate SKU' }, 500);
   }

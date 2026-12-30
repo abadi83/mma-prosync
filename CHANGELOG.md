@@ -12,6 +12,23 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.7.1 — Edit SKU Produksi benar-benar tersimpan
+
+**Tipe:** perbaikan
+**Oleh:** Tim MMA
+
+Tombol **✏️ Edit** pada tab 🔧 **SKU Produksi** kini menyimpan perubahan ke SKU yang sudah ada. Sebelumnya form terbuka dan bisa diisi, tetapi penyimpanannya gagal sehingga SKU existing tidak bisa diubah.
+
+- Perubahan identitas SKU Produksi (kode, nama, kategori, satuan) tersimpan pada toko yang sedang login — API `PUT /api/sku-master` dulu memakai toko default sehingga SKU milik toko lain selalu dibalas "SKU tidak ditemukan" (404).
+- Daftar SKU (`GET /api/sku-master`) juga dibaca dari toko sesi, jadi SKU yang tampil di tab produksi dan form konsisten dengan toko yang dipakai menyimpan.
+- Form mode ubah mengambil identitas SKU dari endpoint khusus satu SKU (`GET /api/sku-master?cek=<id>`) — lebih cepat dan tidak lagi mengunduh seluruh katalog.
+- Ganti kode SKU ke kode milik SKU lain ditolak dengan pesan jelas (HTTP 409), bukan error database. Kode milik SKU yang sedang diubah tetap boleh dipakai.
+- Cek duplikat tidak lagi menandai kode sendiri sebagai bentrok saat mode ubah (`?abaikan=<id>`), dan saran kode alternatif tidak menawarkan kode yang sedang dipakai SKU itu.
+- Simpan ditahan sebentar selama kode SKU masih diperiksa, agar tidak lolos dengan hasil cek yang usang (indikator "⏳ Memeriksa kode…").
+- Bila SKU yang akan diubah tidak bisa dimuat, form menampilkan pesan kesalahan alih-alih diam saja dengan kolom kosong.
+
+<!-- key: rilis-1-7-1-edit-sku-produksi -->
+
 ## 1.7.0 — SKU Produksi siap dipakai
 
 **Tipe:** fitur

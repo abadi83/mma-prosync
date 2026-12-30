@@ -53,6 +53,8 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
   const [baris, setBaris] = useState<Baris[]>([buatBaris('bahan_master'), buatBaris('jasa')]);
   const [skuList, setSkuList] = useState<SkuMaster[]>([]);
   const [cek, setCek] = useState<HasilCek | null>(null);
+  /** TRUE selama cek-duplikat belum selesai (mencegah simpan dengan hasil usang). */
+  const [cekProses, setCekProses] = useState(false);
   const [hargaJual, setHargaJual] = useState('');
   const [err, setErr] = useState('');
   const [proses, setProses] = useState(false);
@@ -87,32 +89,40 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
         }
       })
       .catch(() => {});
-    // Data identitas SKU
-    fetch('/api/sku-master')
-      .then(r => (r.ok ? r.json() : []))
-      .then((list: any[]) => {
-        const s = Array.isArray(list) ? list.find(x => x.id === editId) : null;
-        if (!s) return;
-        setSku(s.sku || '');
-        setNama(s.nama || '');
-        setKategori(s.kategori || '');
-        setSatuan(s.satuan || 'pcs');
-        setHargaJual(s.hargaJual ? String(s.hargaJual) : '');
+    // Data identitas SKU (endpoint khusus satu SKU — tidak mengunduh seluruh katalog).
+    fetch(`/api/sku-master?cek=${encodeURIComponent(editId)}`)
+      .then(async r => ({ ok: r.ok, data: await r.json().catch(() => null) }))
+      .then(({ ok, data }) => {
+        if (!ok || !data || data.error) {
+          setErr(data?.error || 'Gagal memuat data SKU yang akan diubah.');
+          return;
+        }
+        setSku(data.sku || '');
+        setNama(data.nama || '');
+        setKategori(data.kategori || '');
+        setSatuan(data.satuan || 'pcs');
+        // Kosongkan bila harga jual 0/"" supaya tidak tampil "0" palsu.
+        setHargaJual(Number(data.hargaJual) > 0 ? String(data.hargaJual) : '');
       })
-      .catch(() => {});
+      .catch(() => setErr('Gagal memuat data SKU yang akan diubah.'));
   }, [editId]);
 
-  // Cek duplikat saat SKU diketik (debounce sederhana)
+  // Cek duplikat saat SKU diketik (debounce sederhana).
+  // Saat mode ubah, SKU yang sedang diubah dikecualikan agar kode sendiri tidak
+  // dianggap bentrok dan saran kode tidak menawarkan kode itu kembali.
   useEffect(() => {
-    if (sku.trim().length < 2) { setCek(null); return; }
+    if (sku.trim().length < 2) { setCek(null); setCekProses(false); return; }
+    setCekProses(true);
     const t = setTimeout(() => {
-      fetch(`/api/sku-master/cek-duplikat?sku=${encodeURIComponent(sku.trim())}`)
+      const abaikan = editId ? `&abaikan=${encodeURIComponent(editId)}` : '';
+      fetch(`/api/sku-master/cek-duplikat?sku=${encodeURIComponent(sku.trim())}${abaikan}`)
         .then(r => (r.ok ? r.json() : null))
         .then(d => setCek(d))
-        .catch(() => setCek(null));
+        .catch(() => setCek(null))
+        .finally(() => setCekProses(false));
     }, 400);
     return () => clearTimeout(t);
-  }, [sku]);
+  }, [sku, editId]);
 
   const ubah = (key: string, patch: Partial<Baris>) =>
     setBaris(prev => prev.map(b => (b.key === key ? { ...b, ...patch } : b)));
@@ -160,10 +170,13 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
   const simpan = async () => {
     setErr('');
     if (!sku.trim() || !nama.trim()) { setErr('SKU dan Nama wajib diisi.'); return; }
-    // Cek duplikat hanya untuk SKU BARU. Mode edit tidak dihalangi karena kode itu
-    // memang milik SKU yang sedang diubah.
-    if (!editId && statusCek?.konflik) {
-      setErr(`SKU "${sku.trim()}" sudah dipakai. Pakai kode lain atau saran yang tersedia.`);
+    if (cekProses) { setErr('Tunggu sebentar — kode SKU masih diperiksa.'); return; }
+    // Mode ubah: kode milik SKU ini sendiri tidak dihitung bentrok, tetapi kode
+    // milik SKU LAIN tetap ditolak (server juga memeriksa, ini hanya pesan cepat).
+    if (statusCek?.konflik) {
+      setErr(`SKU "${sku.trim()}" sudah dipakai${
+        statusCek.konflikNama ? ` oleh ${statusCek.konflikSku} — ${statusCek.konflikNama}` : ''
+      }. Pakai kode lain atau saran yang tersedia.`);
       return;
     }
     if (hit.totalHpp <= 0) { setErr('Isi minimal satu komponen atau biaya jasa dengan harga.'); return; }
@@ -295,10 +308,11 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold text-slate-600">SKU Produksi *</span>
             <input value={sku} onChange={e => setSku(e.target.value)} placeholder="cth: LM-WASTAFEL"
-              className={`rounded-xl border px-2 py-1.5 text-sm ${statusCek?.konflik && !editId ? 'border-red-300' : 'border-slate-200'} focus:border-brand-500 focus:outline-none`} />
-            {editId ? (
+              className={`rounded-xl border px-2 py-1.5 text-sm ${statusCek?.konflik ? 'border-red-300' : 'border-slate-200'} focus:border-brand-500 focus:outline-none`} />
+            {editId && (
               <span className="text-[10px] text-slate-400">Mode ubah — kode SKU boleh tetap sama.</span>
-            ) : statusCek && statusCek.konflik && (
+            )}
+            {statusCek?.konflik && (
               <div className="rounded-lg bg-red-50 px-2 py-1 text-[10px] text-red-600">
                 ⚠ Sudah dipakai: {statusCek.konflikSku}{statusCek.konflikNama ? ` — ${statusCek.konflikNama}` : ''}
                 {statusCek.saran.length > 0 && (
@@ -310,8 +324,11 @@ export function SkuProduksiForm({ tokoList, editId, onSelesai, onBatal }: {
                 )}
               </div>
             )}
-            {!editId && statusCek?.tersedia && <span className="text-[10px] text-emerald-600">✓ Kode tersedia</span>}
-            {!editId && statusCek?.tersedia && statusCek.mirip.length > 0 && (
+            {cekProses && sku.trim().length >= 2 && !statusCek?.konflik && (
+              <span className="text-[10px] text-slate-400">⏳ Memeriksa kode…</span>
+            )}
+            {statusCek?.tersedia && <span className="text-[10px] text-emerald-600">✓ Kode tersedia</span>}
+            {statusCek?.tersedia && statusCek.mirip.length > 0 && (
               <span className="text-[10px] text-amber-600">Mirip: {statusCek.mirip.map(m => m.sku).join(', ')}</span>
             )}
           </label>
