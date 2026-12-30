@@ -1,0 +1,369 @@
+﻿'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { rupiah } from '@/app/lib/skuTokoListing';
+import { hitungHppProduksi, rekomendasiHargaProduksi } from '@/app/lib/skuProduksi';
+
+type Tipe = 'bahan_master' | 'bahan_manual' | 'jasa';
+
+interface Baris {
+  key: string;
+  tipe: Tipe;
+  komponenSkuId: string;
+  komponenNama: string;
+  namaBebas: string;
+  qty: string;
+  hargaSatuan: string;
+}
+
+interface Toko {
+  id: string; nama: string; marketplace: string;
+  persenFee?: number; feeLain?: number; feeNominal?: number;
+  targetMargin?: number; pajakPersen?: number; operasionalPersen?: number;
+}
+
+interface SkuMaster { id: string; sku: string; nama: string; hargaBaru: number }
+
+interface HasilCek {
+  tersedia: boolean;
+  konflik: { sku: string; nama: string } | null;
+  mirip: { sku: string; nama: string }[];
+  saran: string[];
+}
+
+const buatBaris = (tipe: Tipe = 'bahan_master'): Baris => ({
+  key: `r-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  tipe, komponenSkuId: '', komponenNama: '', namaBebas: '', qty: '1', hargaSatuan: '',
+});
+
+/**
+ * Form tambah SKU Produksi: identitas + komponen + jasa + rekomendasi harga.
+ */
+export function SkuProduksiForm({ tokoList, onSelesai, onBatal }: {
+  tokoList: Toko[];
+  onSelesai: () => void;
+  onBatal: () => void;
+}) {
+  const [sku, setSku] = useState('');
+  const [nama, setNama] = useState('');
+  const [kategori, setKategori] = useState('');
+  const [satuan, setSatuan] = useState('pcs');
+  const [baris, setBaris] = useState<Baris[]>([buatBaris('bahan_master'), buatBaris('jasa')]);
+  const [skuList, setSkuList] = useState<SkuMaster[]>([]);
+  const [cek, setCek] = useState<HasilCek | null>(null);
+  const [hargaJual, setHargaJual] = useState('');
+  const [err, setErr] = useState('');
+  const [proses, setProses] = useState(false);
+  const [hasil, setHasil] = useState<any>(null);
+
+  // Muat daftar SKU master untuk dipilih sebagai bahan
+  useEffect(() => {
+    fetch('/api/sku-master')
+      .then(r => (r.ok ? r.json() : []))
+      .then(d => setSkuList(Array.isArray(d) ? d : []))
+      .catch(() => setSkuList([]));
+  }, []);
+
+  // Cek duplikat saat SKU diketik (debounce sederhana)
+  useEffect(() => {
+    if (sku.trim().length < 2) { setCek(null); return; }
+    const t = setTimeout(() => {
+      fetch(`/api/sku-master/cek-duplikat?sku=${encodeURIComponent(sku.trim())}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => setCek(d))
+        .catch(() => setCek(null));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [sku]);
+
+  const ubah = (key: string, patch: Partial<Baris>) =>
+    setBaris(prev => prev.map(b => (b.key === key ? { ...b, ...patch } : b)));
+
+  const tambah = (tipe: Tipe) => setBaris(prev => [...prev, buatBaris(tipe)]);
+  const hapus = (key: string) => setBaris(prev => (prev.length > 1 ? prev.filter(b => b.key !== key) : prev));
+
+  /** Komponen siap dihitung. */
+  const komponenHitung = useMemo(() => baris
+    .filter(b => Number(b.hargaSatuan) > 0)
+    .map(b => ({
+      tipe: b.tipe,
+      komponenSkuId: b.komponenSkuId || undefined,
+      nama: b.tipe === 'bahan_master' ? b.komponenNama : b.namaBebas,
+      qty: b.tipe === 'jasa' ? 1 : Number(b.qty) || 0,
+      hargaSatuan: Number(b.hargaSatuan) || 0,
+    })), [baris]);
+
+  const hit = useMemo(() => hitungHppProduksi(komponenHitung), [komponenHitung]);
+
+  const rekomendasi = useMemo(() => tokoList.map(t => {
+    const r = rekomendasiHargaProduksi(hit.totalHpp, {
+      feePersen: t.persenFee || 0, feeLain: t.feeLain || 0, feeNominal: t.feeNominal || 0,
+      pajakPersen: t.pajakPersen || 0, operasionalPersen: t.operasionalPersen || 0,
+      diskonPersen: 0, targetMargin: t.targetMargin || 0,
+    });
+    return { toko: t, ...r };
+  }), [tokoList, hit.totalHpp]);
+
+  return null;
+
+  /** Simpan SKU produksi + komponen + (opsional) harga jual. */
+  const simpan = async () => {
+    setErr('');
+    if (!sku.trim() || !nama.trim()) { setErr('SKU dan Nama wajib diisi.'); return; }
+    if (cek && !cek.tersedia) { setErr(`SKU "${sku}" sudah dipakai. Pakai kode lain atau saran yang tersedia.`); return; }
+    if (hit.totalHpp <= 0) { setErr('Isi minimal satu komponen atau biaya jasa dengan harga.'); return; }
+
+    setProses(true);
+    try {
+      // 1. Buat SKU di master (produksi)
+      const resSku = await fetch('/api/sku-master', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sku: sku.trim(), nama: nama.trim(), kategori, satuan,
+          grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '',
+          supplier: '', hargaModalLama: 0, hargaBaru: 0, hargaJual: 0,
+          diskonPersen: 0, hargaDiskon: 0, minStok: 0, aktif: 1,
+          videoKonten: false, gambarToko: '', paketBesar: false,
+          parentSku: '', tipeStok: 'mandiri',
+        }),
+      });
+      const dataSku = await resSku.json();
+      if (!resSku.ok) { setErr(dataSku?.error || 'Gagal membuat SKU.'); return; }
+      const skuId = dataSku?.item?.id;
+      if (!skuId) { setErr('SKU tersimpan tetapi id tidak ditemukan.'); return; }
+
+      // 2. Simpan komponen + terapkan HPP
+      const resKomp = await fetch('/api/sku-komponen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          skuOlahanId: skuId,
+          komponen: baris
+            .filter(b => Number(b.hargaSatuan) > 0)
+            .map(b => ({
+              tipe: b.tipe,
+              komponenSkuId: b.tipe === 'bahan_master' ? b.komponenSkuId : null,
+              namaBebas: b.tipe === 'bahan_master' ? '' : b.namaBebas,
+              qty: b.tipe === 'jasa' ? 1 : Number(b.qty) || 0,
+              hargaSatuan: Number(b.hargaSatuan) || 0,
+              satuan,
+            })),
+          terapkanHpp: true,
+          hargaJual: Number(hargaJual) > 0 ? Number(hargaJual) : undefined,
+        }),
+      });
+      const dataKomp = await resKomp.json();
+      if (!resKomp.ok) { setErr(dataKomp?.error || 'SKU dibuat, tetapi komponen gagal disimpan.'); return; }
+
+      setHasil({ sku: sku.trim(), nama: nama.trim(), ...dataKomp });
+    } catch {
+      setErr('Gagal menyimpan. Coba lagi.');
+    } finally {
+      setProses(false);
+    }
+  };
+
+  if (hasil) {
+    return (
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+        <p className="text-lg font-bold text-emerald-800">âœ… SKU Produksi Tersimpan</p>
+        <p className="mt-1 text-sm text-emerald-700">
+          <strong>{hasil.nama}</strong> ({hasil.sku}) â€” HPP {rupiah(hasil.totalHpp)}
+        </p>
+        <div className="mt-3 space-y-1 rounded-xl bg-white p-3 text-xs">
+          <p className="font-semibold text-slate-700">Rekomendasi harga jual:</p>
+          {(hasil.rekomendasi || []).map((r: any) => (
+            <div key={r.tokoMpId} className="flex flex-wrap items-center gap-2 border-b border-slate-100 py-1 last:border-0">
+              <span className="font-semibold text-slate-700">{r.marketplace} â€” {r.tokoNama}</span>
+              <span className="ml-auto font-semibold text-brand-700">{r.hargaJual !== null ? rupiah(r.hargaJual) : '-'}</span>
+              {r.margin !== null && <span className="text-emerald-600">margin {r.margin.toFixed(1)}%</span>}
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 flex gap-2">
+          <button onClick={onSelesai} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Selesai</button>
+          <button onClick={() => { setHasil(null); setSku(''); setNama(''); setBaris([buatBaris('bahan_master'), buatBaris('jasa')]); setHargaJual(''); }} className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-600">+ Tambah lagi</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">🔧 Tambah SKU Produksi</h2>
+          <p className="text-xs text-slate-500">Komponen dari Master SKU atau bahan manual bebas.</p>
+        </div>
+        <button onClick={onBatal} className="rounded-xl bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-600">← Kembali</button>
+      </div>
+
+      {err && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="alert">{err}</p>}
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-3">
+        <p className="text-xs font-bold text-slate-700">📋 Identitas Produk</p>
+        {(() => {
+          if (cek === null) return null;
+          const c: HasilCek = cek as HasilCek;  // sudah di-guard di atas
+          const tersedia = c.tersedia;
+          const konflik = !c.tersedia;
+          const saranList: string[] = c.saran || [];
+          const miripList: { sku: string; nama: string }[] = c.mirip || [];
+          return (
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-600">SKU Produksi *</span>
+            <input value={sku} onChange={e => setSku(e.target.value)} placeholder="cth: LM-WASTAFEL"
+              className={`rounded-xl border px-2 py-1.5 text-sm ${konflik ? 'border-red-300' : 'border-slate-200'} focus:border-brand-500 focus:outline-none`} />
+            {tersedia && <span className="text-[10px] text-emerald-600">✓ Kode tersedia</span>}
+            {konflik && (
+              <div className="rounded-lg bg-red-50 px-2 py-1 text-[10px] text-red-600">
+                ⚠ Sudah dipakai: {cek?.konflik?.sku} — {cek?.konflik?.nama}
+                {saranList.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {saranList.map(s => (
+                      <button key={s} type="button" onClick={() => setSku(s)} className="rounded bg-white px-1.5 py-0.5 font-semibold text-red-700">{s}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {tersedia && miripList.length > 0 && (
+              <span className="text-[10px] text-amber-600">Mirip: {miripList.map(m => m.sku).join(', ')}</span>
+            )}
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-600">Nama Produk *</span>
+            <input value={nama} onChange={e => setNama(e.target.value)} placeholder="cth: Lemari Portable Wastafel"
+              className="rounded-xl border border-slate-200 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-600">Kategori</span>
+            <input value={kategori} onChange={e => setKategori(e.target.value)} placeholder="cth: Furnitur"
+              className="rounded-xl border border-slate-200 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-600">Satuan</span>
+            <input value={satuan} onChange={e => setSatuan(e.target.value)}
+              className="rounded-xl border border-slate-200 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" />
+          </label>
+        </div>
+          );
+        })()}
+      </div>
+
+      {/* ── Komponen & jasa ── */}
+      <div className="rounded-2xl border border-violet-200 bg-violet-50/40 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-bold text-violet-800">🧱 Komponen Bahan &amp; Biaya Jasa</p>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" onClick={() => tambah('bahan_master')} className="rounded-lg bg-violet-600 px-2 py-1 text-[10px] font-bold text-white">+ Bahan Master</button>
+            <button type="button" onClick={() => tambah('bahan_manual')} className="rounded-lg bg-slate-600 px-2 py-1 text-[10px] font-bold text-white">+ Bahan Manual</button>
+            <button type="button" onClick={() => tambah('jasa')} className="rounded-lg bg-amber-600 px-2 py-1 text-[10px] font-bold text-white">+ Biaya Jasa</button>
+          </div>
+        </div>
+
+        <div className="mt-2 space-y-1.5">
+          {baris.map((b, idx) => (
+            <div key={b.key} className="rounded-lg border border-violet-200 bg-white p-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-bold text-violet-700">
+                  {b.tipe === 'bahan_master' ? '🔗 MASTER' : b.tipe === 'bahan_manual' ? '📝 MANUAL' : '🔨 JASA'}
+                </span>
+                <span className="text-[10px] text-slate-400">#{idx + 1}</span>
+                <button type="button" onClick={() => hapus(b.key)} className="ml-auto rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-600">✕</button>
+              </div>
+
+              <div className="mt-1.5 grid gap-1.5 sm:grid-cols-12">
+                <div className="sm:col-span-6">
+                  {b.tipe === 'bahan_master' ? (
+                    <select value={b.komponenSkuId}
+                      onChange={e => {
+                        const s = skuList.find(x => x.id === e.target.value);
+                        ubah(b.key, { komponenSkuId: e.target.value, komponenNama: s?.nama || '', hargaSatuan: s ? String(s.hargaBaru || '') : b.hargaSatuan });
+                      }}
+                      className="w-full rounded-lg border px-2 py-1 text-[11px]">
+                      <option value="">— Pilih bahan dari Master SKU —</option>
+                      {skuList.map(s => (
+                        <option key={s.id} value={s.id}>{s.sku} · {s.nama}{s.hargaBaru ? ` · Rp${s.hargaBaru.toLocaleString('id-ID')}` : ''}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input value={b.namaBebas} onChange={e => ubah(b.key, { namaBebas: e.target.value })}
+                      placeholder={b.tipe === 'jasa' ? 'cth: Pengecatan / Pembuatan' : 'cth: Kayu Triplex 3mm'}
+                      className="w-full rounded-lg border px-2 py-1 text-[11px]" />
+                  )}
+                </div>
+                <div className="sm:col-span-2">
+                  <input type="number" value={b.qty} onChange={e => ubah(b.key, { qty: e.target.value })}
+                    placeholder="Qty" disabled={b.tipe === 'jasa'}
+                    className="w-full rounded-lg border px-2 py-1 text-[11px] disabled:bg-slate-100" />
+                </div>
+                <div className="sm:col-span-3">
+                  <input type="number" value={b.hargaSatuan} onChange={e => ubah(b.key, { hargaSatuan: e.target.value })}
+                    placeholder={b.tipe === 'jasa' ? 'Biaya (Rp)' : 'Harga/pcs'}
+                    className="w-full rounded-lg border px-2 py-1 text-[11px]" />
+                </div>
+                <div className="flex items-center justify-end text-[11px] font-semibold text-slate-700 sm:col-span-1">
+                  {rupiah((Number(b.qty) || 1) * (Number(b.hargaSatuan) || 0))}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <p className="mt-1.5 text-[10px] text-violet-600">🔗 Bahan Master: harga mengikuti HPP terbaru SKU tersebut.</p>
+      </div>
+
+      {/* ── Total HPP ── */}
+      <div className="rounded-2xl border-2 border-brand-300 bg-brand-50 p-3">
+        <div className="grid grid-cols-3 gap-2 text-[11px]">
+          <div><span className="text-slate-500">Master ({hit.jumlahMaster})</span><p className="font-semibold text-slate-800">{rupiah(hit.subtotalMaster)}</p></div>
+          <div><span className="text-slate-500">Manual ({hit.jumlahManual})</span><p className="font-semibold text-slate-800">{rupiah(hit.subtotalManual)}</p></div>
+          <div><span className="text-slate-500">Jasa ({hit.jumlahJasa})</span><p className="font-semibold text-slate-800">{rupiah(hit.subtotalJasa)}</p></div>
+        </div>
+        <div className="mt-2 flex items-center justify-between border-t border-brand-200 pt-2">
+          <span className="text-sm font-bold text-brand-800">TOTAL HPP</span>
+          <span className="text-lg font-bold text-brand-700">{rupiah(hit.totalHpp)}</span>
+        </div>
+        {hit.alasan.length > 0 && <p className="mt-1 text-[10px] text-amber-600">{hit.alasan.slice(0, 2).join(' • ')}</p>}
+      </div>
+
+      {/* ── Rekomendasi harga per toko ── */}
+      {hit.totalHpp > 0 && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3">
+          <p className="text-xs font-bold text-emerald-800">💰 Rekomendasi Harga Jual (dari setelan toko)</p>
+          <div className="mt-2 space-y-1">
+            {rekomendasi.map(r => (
+              <div key={r.toko.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-2 py-1.5 text-[11px]">
+                <span className="font-semibold text-slate-700">{r.toko.marketplace} — {r.toko.nama}</span>
+                <span className="text-[10px] text-slate-400">fee {r.toko.persenFee || 0}% · margin {r.toko.targetMargin || 0}%</span>
+                <span className="ml-auto font-bold text-emerald-700">{r.hargaJual !== null ? rupiah(r.hargaJual) : '-'}</span>
+                {r.margin !== null && <span className="text-[10px] text-slate-500">{r.margin.toFixed(1)}%</span>}
+                <button type="button" onClick={() => setHargaJual(String(r.hargaJual || ''))}
+                  className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold text-white">Pakai</button>
+              </div>
+            ))}
+          </div>
+          <label className="mt-2 flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-600">Harga Jual yang dipakai (Rp)</span>
+            <input type="number" value={hargaJual} onChange={e => setHargaJual(e.target.value)}
+              placeholder="Pilih dari rekomendasi atau ketik sendiri"
+              className="rounded-xl border px-2 py-1.5 text-sm" />
+          </label>
+        </div>
+      )}
+
+      <div className="flex justify-end gap-2">
+        <button onClick={onBatal} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600">Batal</button>
+        <button onClick={() => void simpan()} disabled={proses}
+          className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+          {proses ? '⏳ Menyimpan…' : '💾 Simpan SKU Produksi'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+
