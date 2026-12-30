@@ -279,8 +279,15 @@ $isi = ($remoteScript -replace "`r`n", "`n")
 [IO.File]::WriteAllText($tmpFile, $isi, (New-Object Text.UTF8Encoding $false))
 Tulis ("      Skrip remote siap (" + [math]::Round((Get-Item $tmpFile).Length / 1KB, 1) + " KB)") "DarkGray"
 
-Get-Content -LiteralPath $tmpFile -Raw | ssh $VPS_HOST "cat > /tmp/mma-deploy.sh && $extraEnv bash /tmp/mma-deploy.sh; rc=`$?; rm -f /tmp/mma-deploy.sh; exit `$rc"
-$kode = $LASTEXITCODE
+# SSH juga menulis info ke stderr -> jalankan tanpa ErrorActionPreference=Stop.
+$sebelum = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+  Get-Content -LiteralPath $tmpFile -Raw | ssh $VPS_HOST "cat > /tmp/mma-deploy.sh && $extraEnv bash /tmp/mma-deploy.sh; rc=`$?; rm -f /tmp/mma-deploy.sh; exit `$rc"
+  $kode = $LASTEXITCODE
+} finally {
+  $ErrorActionPreference = $sebelum
+}
 Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue
 
 if ($kode -eq 2) {
