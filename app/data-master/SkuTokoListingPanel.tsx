@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { rupiah, ringkasListing, hitungListing } from '@/app/lib/skuTokoListing';
+import { SkuTayangKeTokoLain } from './SkuTayangKeTokoLain';
 
 interface Listing {
   id: string;
@@ -231,6 +232,13 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
 
       {hppAktual === null && listings.length > 0 && (
         <p className="mt-2 text-[10px] text-amber-600">⚠ HPP SKU ini masih 0 — laba belum bisa dihitung.</p>
+      )}
+
+      {/* Tayangkan ke toko lain dengan harga rekomendasi dari setelan toko */}
+      {hppAktual !== null && (
+        <div className="mt-3 border-t border-slate-200 pt-2">
+          <SkuTayangKeTokoLain skuId={skuId} onSelesai={load} />
+        </div>
       )}
     </div>
   );
