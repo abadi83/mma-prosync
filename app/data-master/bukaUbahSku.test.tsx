@@ -59,6 +59,21 @@ describe('Shortcut "Edit Produk" — buka form Ubah SKU langsung', () => {
     expect(tabHarga).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('tombol ✏️ Edit di popup Detail SKU membuka form Ubah SKU', async () => {
+    await renderSiap();
+
+    // Klik baris tabel membuka preview Detail SKU.
+    fireEvent.click(screen.getByText('Produk B'));
+    await waitFor(() => expect(screen.getByText(/Detail SKU/)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit Produk/ }));
+
+    await waitFor(() => expect(screen.getByText(/Ubah SKU/)).toBeInTheDocument());
+    // Preview tertutup, form terbuka untuk produk yang sama.
+    expect(screen.queryByText(/Detail SKU/)).toBeNull();
+    expect(screen.getByTitle('SKU-B — Produk B')).toBeInTheDocument();
+  });
+
   it('SKU yang belum dimuat diambil lewat ?cek=<id> lalu form tetap terbuka', async () => {
     const fn = await renderSiap();
 

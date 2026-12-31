@@ -19,7 +19,8 @@
 
 Mengubah satu produk tidak lagi harus lewat daftar Master SKU dan menggeser kursor. Dari laporan di tab **📥 Upload Produk MP**, tombol **✏️ Edit Produk** pada baris yang bermasalah langsung membuka form **Ubah SKU** untuk produk itu — dengan tab **Harga** sudah aktif.
 
-- Tombol **✏️ Edit Produk** tersedia di **📊 Laporan Harga vs Target Margin**, **🔀 Laporan Sinkron Harga Jual vs Usulan MP**, panel **🏪 Tayang di Marketplace** (tombol **✏️ Produk** di tiap toko), dan panel **⚠️ SKU ada di Marketplace tapi BELUM terdaftar** (muncul bila kode SKU-nya sudah ada di Master SKU).
+- Tombol **✏️ Edit Produk** tersedia di **📋 popup Detail SKU (Preview)**, **📊 Laporan Harga vs Target Margin**, **🔀 Laporan Sinkron Harga Jual vs Usulan MP**, panel **🏪 Tayang di Marketplace** (tombol **✏️ Produk** di tiap toko), dan panel **⚠️ SKU ada di Marketplace tapi BELUM terdaftar** (muncul bila kode SKU-nya sudah ada di Master SKU).
+- Di popup **Detail SKU** tombol **✏️ Edit** ada di pojok kanan atas dan **✏️ Edit Produk** di footer bersama tombol Tutup — preview langsung berganti ke form Ubah SKU produk yang sama.
 - Form terbuka langsung di tab **💰 Harga**, jadi angka yang perlu disesuaikan (Harga Jual / Diskon) sudah terlihat tanpa berpindah tab lagi.
 - Navigasi cepat **◀ ▶** di judul form Ubah SKU memindahkan form ke produk sebelumnya/berikutnya pada halaman yang sedang ditampilkan — tanpa menutup form lalu mencari SKU lagi. Bisa juga dengan **Alt + ← / Alt + →**; judul menampilkan posisi (`SKU` dan `x/y`) agar tidak salah produk.
 - Alur simpan, harga, HPP, dan pencatatan aktivitas tidak berubah — hanya jalan pintas menuju form yang sudah ada.

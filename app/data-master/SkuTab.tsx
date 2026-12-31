@@ -1094,7 +1094,13 @@ export function SkuTab() {
             <p className="text-lg font-bold text-slate-800">📋 Detail SKU</p>
             {detailItem.skuProduksi && <LabelSkuProduksi hpp={detailItem.hppProduksi} />}
           </div>
-          <button onClick={() => setDetailId(null)} aria-label="Tutup detail SKU" className="text-xl text-slate-400 hover:text-slate-600">✕</button>
+          <div className="flex items-center gap-2">
+            {/* Shortcut: dari preview langsung ke form Ubah SKU (menutup preview). */}
+            <button onClick={() => { const item = detailItem; setDetailId(null); void openEdit(item); }}
+              title="Buka form Ubah SKU untuk produk ini"
+              className="rounded-lg bg-brand-100 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-200">✏️ Edit</button>
+            <button onClick={() => setDetailId(null)} aria-label="Tutup detail SKU" className="text-xl text-slate-400 hover:text-slate-600">✕</button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
@@ -1184,6 +1190,8 @@ export function SkuTab() {
           {detailItem.skuProduksi && (
             <button onClick={() => { setDetailId(null); bukaTabProduksi(); }} className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">🔧 SKU Produksi</button>
           )}
+          <button onClick={() => { const item = detailItem; setDetailId(null); void openEdit(item); }}
+            className="rounded-xl bg-brand-100 px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-200">✏️ Edit Produk</button>
           <button onClick={() => setDetailId(null)} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white">Tutup</button>
         </div>
       </div></div>)}
