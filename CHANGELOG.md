@@ -12,6 +12,24 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.3 — Laporan Stok: kode SKU tampil & bisa dicari
+
+**Tipe:** update
+**Oleh:** Tim MMA
+
+Tab **📦 Stok** di menu **Laporan** kini menampilkan **kode SKU** dan bisa dicari langsung dari kode tersebut — sebelumnya kode SKU hanya dipakai untuk penyaringan di balik layar sehingga hasil filternya sulit dipastikan.
+
+- Kolom **SKU** ditambahkan di kolom paling kiri tabel (huruf mono agar mudah dibaca, sama seperti Master SKU).
+- Kotak pencarian kini berlabel **"🔍 Cari SKU / nama / kategori…"** dan menyaring ketiganya sekaligus (tidak peka huruf besar/kecil) — ketik sebagian kode pun langsung ketemu.
+- Di samping kotak pencarian tampil jumlah hasil, mis. **"1 dari 2.500 SKU"**, dan tabel memberi pesan khusus bila kode SKU yang dicari tidak ada.
+- Kolom baru **Selisih Opname** menampilkan selisih hasil stok opname terakhir per SKU (+ hijau = lebih, − merah = kurang) — data ini sudah tersedia tetapi belum pernah ditampilkan.
+- SKU yang stoknya di bawah stok minimum diberi tanda **⚠ Menipis** dan angka stoknya berwarna merah.
+- **Ekspor laporan Stok kini benar-benar berisi data** — dulu berkas ekspornya kosong. Header ekspor: `SKU, Produk, Kategori, Stok, HPP, Nilai (Rp), Selisih Opname`, sesuai baris yang tampil di tab Stok.
+
+Tidak ada perubahan pada perhitungan stok, HPP, maupun nilai inventaris.
+
+<!-- key: rilis-1-9-3-laporan-stok-sku-cari -->
+
 ## 1.9.2 — Form Ubah SKU tidak lagi freeze saat simpan / tutup
 
 **Tipe:** perbaikan

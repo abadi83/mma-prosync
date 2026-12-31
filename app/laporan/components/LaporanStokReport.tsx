@@ -34,12 +34,13 @@ export function LaporanStokReport({ data, periode }: Props) {
   const [sortBy, setSortBy] = useState<'nama' | 'stok' | 'nilai'>('nama');
   const [search, setSearch] = useState('');
 
+  const q = search.toLowerCase().trim();
   const filtered = data.items
-    .filter(
-      (item) =>
-        item.nama.toLowerCase().includes(search.toLowerCase()) ||
-        item.kategori.toLowerCase().includes(search.toLowerCase()) ||
-        String(item.sku || '').toLowerCase().includes(search.toLowerCase()),
+    .filter((item) =>
+      !q ||
+      item.nama.toLowerCase().includes(q) ||
+      item.kategori.toLowerCase().includes(q) ||
+      String(item.sku || '').toLowerCase().includes(q),
     )
     .sort((a, b) => {
       if (sortBy === 'nama') return a.nama.localeCompare(b.nama);
@@ -93,9 +94,13 @@ export function LaporanStokReport({ data, periode }: Props) {
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="🔍 Cari produk..."
+          placeholder="🔍 Cari SKU / nama / kategori…"
+          aria-label="Cari SKU, nama, atau kategori"
           className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none sm:max-w-xs"
         />
+        <span className="text-xs text-slate-400">
+          {q ? <>{filtered.length} dari {data.items.length} SKU</> : <>{data.items.length} SKU</>}
+        </span>
         <span className="text-xs text-slate-400">Urut:</span>
         {(['nama', 'stok', 'nilai'] as const).map((s) => (
           <button
@@ -115,29 +120,43 @@ export function LaporanStokReport({ data, periode }: Props) {
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="bg-brand-50 text-xs uppercase text-brand-500">
+              <th className="px-3 py-3 font-semibold">SKU</th>
               <th className="px-3 py-3 font-semibold">Produk</th>
               <th className="px-3 py-3 font-semibold">Kategori</th>
               <th className="px-3 py-3 font-semibold">Stok</th>
               <th className="px-3 py-3 font-semibold">Nilai (Rp)</th>
+              <th className="px-3 py-3 font-semibold">Selisih Opname</th>
               <th className="px-3 py-3 font-semibold">Proporsi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50 bg-white">
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-slate-400">
-                  Tidak ada produk ditemukan.
+                <td colSpan={7} className="py-8 text-center text-slate-400">
+                  {q ? 'Tidak ada SKU yang cocok dengan pencarian.' : 'Tidak ada produk ditemukan.'}
                 </td>
               </tr>
             ) : (
               filtered.map((item, i) => {
                 const barPct = Math.min((item.nilai / maxNilai) * 100, 100);
+                const menipis = item.stok < (item.stokMinimum ?? 0);
+                const selisih = item.selisihOpnameTerakhir ?? 0;
                 return (
-                  <tr key={i} className={`transition hover:bg-brand-50/50 ${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'}`}>
-                    <td className="px-3 py-3 font-medium text-slate-800">{item.nama}</td>
+                  <tr key={item.sku || i} className={`transition hover:bg-brand-50/50 ${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'}`}>
+                    <td className="whitespace-nowrap px-3 py-3 font-mono text-xs font-semibold text-brand-700" title={item.sku}>{item.sku || '-'}</td>
+                    <td className="px-3 py-3 font-medium text-slate-800">
+                      {item.nama}
+                      {menipis && <span className="ml-1 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-600" title={`Di bawah stok minimum (${item.stokMinimum})`}>⚠ Menipis</span>}
+                    </td>
                     <td className="px-3 py-3 text-slate-600">{item.kategori}</td>
-                    <td className="px-3 py-3 font-semibold text-slate-700">{item.stok}</td>
+                    <td className={`px-3 py-3 font-semibold ${menipis ? 'text-red-600' : 'text-slate-700'}`}>{item.stok}</td>
                     <td className="px-3 py-3 font-semibold text-brand-700">Rp {item.nilai.toLocaleString('id-ID')}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-xs">
+                      {/* Selisih hasil opname terakhir: 0 = cocok / belum pernah opname. */}
+                      {selisih === 0
+                        ? <span className="text-slate-300">-</span>
+                        : <span className={`font-bold ${selisih > 0 ? 'text-emerald-600' : 'text-red-600'}`}>{selisih > 0 ? '+' : '−'}{Math.abs(selisih)}</span>}
+                    </td>
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-2">
                         <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-100">

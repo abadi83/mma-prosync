@@ -6,10 +6,12 @@ const mockData = {
   totalItem: 3,
   totalNilai: 500000,
   items: [
-    { nama: 'Kopi', stok: 10, nilai: 200000, kategori: 'Minuman' },
-    { nama: 'Gula', stok: 20, nilai: 300000, kategori: 'Sembako' },
+    { sku: 'KOPI-01', nama: 'Kopi', stok: 10, nilai: 200000, kategori: 'Minuman', hpp: 20000, stokMinimum: 5, selisihOpnameTerakhir: 0 },
+    { sku: 'GULA-02', nama: 'Gula', stok: 20, nilai: 300000, kategori: 'Sembako', hpp: 15000, stokMinimum: 0, selisihOpnameTerakhir: -2 },
   ],
 };
+
+const CARI = '🔍 Cari SKU / nama / kategori…';
 
 describe('LaporanStokReport', () => {
   it('renders with period and summary', () => {
@@ -25,13 +27,59 @@ describe('LaporanStokReport', () => {
     expect(screen.getByText('Gula')).toBeInTheDocument();
   });
 
+  it('menampilkan kolom SKU berisi kode SKU tiap produk', () => {
+    render(<LaporanStokReport data={mockData} periode="Bulan Ini" />);
+    expect(screen.getByRole('columnheader', { name: 'SKU' })).toBeInTheDocument();
+    expect(screen.getByText('KOPI-01')).toBeInTheDocument();
+    expect(screen.getByText('GULA-02')).toBeInTheDocument();
+  });
+
+  it('bisa mencari lewat kode SKU', () => {
+    render(<LaporanStokReport data={mockData} periode="Bulan Ini" />);
+    fireEvent.change(screen.getByPlaceholderText(CARI), { target: { value: 'gula-02' } });
+    expect(screen.getByText('Gula')).toBeInTheDocument();
+    expect(screen.queryByText('Kopi')).not.toBeInTheDocument();
+    // Info hasil filter memakai satuan SKU.
+    expect(screen.getByText(/1 dari 2 SKU/)).toBeInTheDocument();
+  });
+
+  it('bisa mencari sebagian kode SKU (case-insensitive)', () => {
+    render(<LaporanStokReport data={mockData} periode="Bulan Ini" />);
+    fireEvent.change(screen.getByPlaceholderText(CARI), { target: { value: 'kopi' } });
+    expect(screen.getByText('Kopi')).toBeInTheDocument();
+    expect(screen.queryByText('Gula')).not.toBeInTheDocument();
+  });
+
   it('filters by search', () => {
     render(<LaporanStokReport data={mockData} periode="Bulan Ini" />);
-    fireEvent.change(screen.getByPlaceholderText('🔍 Cari produk...'), {
+    fireEvent.change(screen.getByPlaceholderText(CARI), {
       target: { value: 'Kopi' },
     });
     expect(screen.getByText('Kopi')).toBeInTheDocument();
     expect(screen.queryByText('Gula')).not.toBeInTheDocument();
+  });
+
+  it('memberi pesan khusus bila pencarian SKU tidak menemukan apa pun', () => {
+    render(<LaporanStokReport data={mockData} periode="Bulan Ini" />);
+    fireEvent.change(screen.getByPlaceholderText(CARI), { target: { value: 'ZZZ-TIDAK-ADA' } });
+    expect(screen.getByText(/Tidak ada SKU yang cocok dengan pencarian/)).toBeInTheDocument();
+  });
+
+  it('menampilkan selisih opname terakhir per SKU', () => {
+    render(<LaporanStokReport data={mockData} periode="Bulan Ini" />);
+    expect(screen.getByRole('columnheader', { name: 'Selisih Opname' })).toBeInTheDocument();
+    expect(screen.getByText('−2')).toBeInTheDocument();
+  });
+
+  it('menandai SKU yang stoknya di bawah minimum', () => {
+    render(
+      <LaporanStokReport
+        data={{ ...mockData, items: [{ sku: 'X-1', nama: 'Barang X', stok: 1, nilai: 1000, kategori: 'Umum', hpp: 1000, stokMinimum: 5, selisihOpnameTerakhir: 0 }] }}
+        periode="Bulan Ini"
+      />,
+    );
+    // Kartu ringkasan "Stok Menipis" juga memuat kata ini → cari badge di baris produk.
+    expect(screen.getByTitle(/Di bawah stok minimum \(5\)/)).toBeInTheDocument();
   });
 
   it('menampilkan peringatan bila belum pernah ada stok opname', () => {

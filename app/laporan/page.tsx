@@ -75,6 +75,14 @@ const PERIODE_LABELS: Record<Periode, string> = {
 export default function LaporanPage() {
   const [jenis, setJenis] = useState<JenisLaporan>('laba-rugi');
   const [periode, setPeriode] = useState<Periode>('bulan');
+  /**
+   * Data laporan Stok disimpan di induk supaya tombol **Ekspor** juga bisa memakainya
+   * (sebelumnya ekspor tab Stok tidak berisi baris apa pun karena datanya lokal di tab).
+   */
+  const [dataStok, setDataStok] = useState<LaporanStokData>({
+    totalItem: 0, totalNilai: 0, totalStokMenipis: 0,
+    opnameTerakhir: null, nilaiSelisihOpnameTerakhir: 0, items: [],
+  });
   const [mounted, setMounted] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [customStart, setCustomStart] = useState(todayLocal());
@@ -217,11 +225,26 @@ export default function LaporanPage() {
         ...arusKasData.pengeluaran.map((p) => [p.sumber, String(p.jumlah)]),
       ];
     }
+    if (jenis === 'stok') {
+      // Sebelumnya selalu kosong: ekspor laporan Stok tidak berisi apa pun.
+      // Sekarang mengikuti data tab Stok (termasuk kode SKU) supaya hasilnya bisa dicari di Excel.
+      return dataStok.items.map((i) => [
+        String(i.sku || ''),
+        i.nama,
+        i.kategori || 'Umum',
+        String(i.stok),
+        String(i.hpp || 0),
+        String(i.nilai),
+        String(i.selisihOpnameTerakhir || 0),
+      ]);
+    }
     return [];
-  }, [jenis, labaRugiData, arusKasData]);
+  }, [jenis, labaRugiData, arusKasData, dataStok]);
 
   const exportHeaders =
-    jenis === 'stok' ? ['Produk', 'Kategori', 'Stok', 'Nilai'] : ['Komponen', 'Jumlah (Rp)'];
+    jenis === 'stok'
+      ? ['SKU', 'Produk', 'Kategori', 'Stok', 'HPP', 'Nilai (Rp)', 'Selisih Opname']
+      : ['Komponen', 'Jumlah (Rp)'];
 
   return (
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8">
@@ -287,7 +310,7 @@ export default function LaporanPage() {
         {jenis === 'laba-rugi' && <LabaRugi periode={periode} customStart={customStart} customEnd={customEnd} orders={mpOrdersApi} />}
         {jenis === 'omset' && <OmsetTab data={omsetData} />}
         {jenis === 'arus-kas' && <ArusKas periode={periode} customStart={customStart} customEnd={customEnd} mpOrders={mpOrdersApi} />}
-        {jenis === 'stok' && <LaporanStok periode={periode} />}
+        {jenis === 'stok' && <LaporanStok periode={periode} data={dataStok} setData={setDataStok} />}
       </section>
     </main>
   );
@@ -592,15 +615,15 @@ function ArusKas({ periode, customStart, customEnd, mpOrders }: { periode: Perio
  * — cache yang sudah tidak ditulis lagi oleh modul mana pun, sehingga tab ini
  * menampilkan data basi dan TIDAK pernah mengikuti hasil Stok Opname.
  */
-function LaporanStok({ periode }: { periode: Periode }) {
+function LaporanStok({ periode, data, setData }: {
+  periode: Periode;
+  data: LaporanStokData;
+  setData: React.Dispatch<React.SetStateAction<LaporanStokData>>;
+}) {
   const [mounted, setMounted] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [data, setData] = useState<LaporanStokData>({
-    totalItem: 0, totalNilai: 0, totalStokMenipis: 0,
-    opnameTerakhir: null, nilaiSelisihOpnameTerakhir: 0, items: [],
-  });
 
   useEffect(() => { setMounted(true); }, []);
 
