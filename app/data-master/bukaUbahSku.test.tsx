@@ -96,7 +96,7 @@ describe('Shortcut "Edit Produk" — buka form Ubah SKU langsung', () => {
     // Simpan/Update benar-benar mengirim perubahan (PUT) dan menutup form.
     fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(screen.queryByText(/Ubah SKU/)).toBeNull());
-    expect(fn.mock.calls.some(c => String(c[0]).includes('/api/sku-master') && (c[1] as any)?.method === 'PUT')).toBe(true);
+    expect(fn.mock.calls.some((c: any[]) => String(c[0]).includes('/api/sku-master') && c[1]?.method === 'PUT')).toBe(true);
   });
 
   it('SKU yang belum dimuat diambil lewat ?cek=<id> lalu form tetap terbuka', async () => {
