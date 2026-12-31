@@ -73,6 +73,8 @@ export async function GET(request: Request) {
       const selisih = hargaEfektif - hit.hargaUsulan;
       hasil.push({
         listingId: r.id,
+        /** id SKU master — untuk tombol pintas "Edit Produk" (buka form Ubah SKU). */
+        skuId: r.sku_id,
         sku: r.sku_master || r.sku_mp || '',
         nama: r.nama_master || r.nama_mp || '',
         marketplace: toko.marketplace,

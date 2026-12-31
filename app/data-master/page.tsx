@@ -15,6 +15,7 @@ import { SkuProduksiTab } from './SkuProduksiTab';
 import { SkuMpUploadRiwayat } from './SkuMpUploadRiwayat';
 import { SkuLaporanHarga } from './SkuLaporanHarga';
 import { SkuLaporanSinkron } from './SkuLaporanSinkron';
+import { EVENT_UBAH_SKU } from './bukaUbahSku';
 import { useEffect } from 'react';
 
 type Tab = 'sku' | 'produksi' | 'paketbesar' | 'konten' | 'supplier' | 'toko' | 'taskharga' | 'pelanggan' | 'fleet' | 'uploadmp';
@@ -56,6 +57,25 @@ export default function DataMasterPage() {
     };
     window.addEventListener('data-master-tab', pindah);
     return () => window.removeEventListener('data-master-tab', pindah);
+  }, []);
+
+  /**
+   * Shortcut buka form Ubah SKU dari komponen lain (mis. tombol "✏️ Edit Produk" di
+   * daftar SKU marketplace). Event ini hanya sebagai jembatan: halaman pindah ke tab
+   * 📦 SKU lalu meneruskan permintaannya — SkuTab yang membuka formnya.
+   */
+  useEffect(() => {
+    const ubah = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail) return;
+      setTab('sku');
+      const teruskan = () => window.dispatchEvent(new CustomEvent(EVENT_UBAH_SKU, { detail }));
+      // Bila tab SKU baru dipasang, teruskan setelah komponennya selesai render.
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(teruskan);
+      else setTimeout(teruskan, 0);
+    };
+    window.addEventListener(EVENT_UBAH_SKU, ubah);
+    return () => window.removeEventListener(EVENT_UBAH_SKU, ubah);
   }, []);
 
   return (

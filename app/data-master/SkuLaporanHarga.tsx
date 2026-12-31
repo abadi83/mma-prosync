@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { rupiah } from '@/app/lib/skuTokoListing';
+import { mintaUbahSku } from './bukaUbahSku';
 
 interface Baris {
   listingId: string;
+  /** id SKU master (untuk membuka form Ubah SKU langsung). */
+  skuId?: string;
   sku: string;
   nama: string;
   marketplace: string;
@@ -124,11 +127,12 @@ export function SkuLaporanHarga({ tokoList }: { tokoList: { id: string; nama: st
               <th className="px-2 py-1.5 font-semibold text-right">Bisa Turun</th>
               <th className="px-2 py-1.5 font-semibold text-right">Margin</th>
               <th className="px-2 py-1.5 font-semibold">Status</th>
+              <th className="px-2 py-1.5 font-semibold"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
             {tampil.length === 0 ? (
-              <tr><td colSpan={7} className="px-2 py-6 text-center text-slate-400">Tidak ada data sesuai filter.</td></tr>
+              <tr><td colSpan={8} className="px-2 py-6 text-center text-slate-400">Tidak ada data sesuai filter.</td></tr>
             ) : tampil.map(i => {
               const meta = STATUS_META[i.status];
               return (
@@ -149,6 +153,12 @@ export function SkuLaporanHarga({ tokoList }: { tokoList: { id: string; nama: st
                   </td>
                   <td className="px-2 py-1">
                     <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${meta.cls}`}>{meta.label}</span>
+                  </td>
+                  <td className="px-2 py-1">
+                    {/* Shortcut: langsung buka form Ubah SKU di tab Harga — tanpa pindah tab & cari manual. */}
+                    <button type="button" onClick={() => mintaUbahSku({ id: i.skuId, sku: i.sku, tabForm: 'harga' })}
+                      title="Buka form Ubah SKU (tab Harga) untuk produk ini"
+                      className="whitespace-nowrap rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 hover:bg-brand-200">✏️ Edit Produk</button>
                   </td>
                 </tr>
               );

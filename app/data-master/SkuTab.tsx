@@ -2,7 +2,7 @@
 import { todayLocal } from '@/app/lib/dateLocal';
 import { SkuPricingNote } from './SkuPricingNote';
 
-import React, { useState, useRef, useMemo, useEffect } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 import { buildSkuWorkbook } from './skuExport';
 import { fetchSkuImage } from './skuImageUrl';
@@ -18,6 +18,7 @@ import { SkuHppAlertPanel } from './SkuHppAlertPanel';
 import SkuTableScroll from './SkuTableScroll';
 import { BadgeProduksi } from './BadgeProduksi';
 import { LabelSkuProduksi, PanelKomponenProduksi } from './SkuProduksiInfo';
+import { EVENT_UBAH_SKU, type DetailUbahSku } from './bukaUbahSku';
 
 /**
  * Buka tab 🔧 SKU Produksi di halaman Data Master.
@@ -413,12 +414,32 @@ export function SkuTab() {
 
   const blank = () => ({ sku: '', nama: '', grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '', supplier: '', kategori: '', satuan: 'pcs', hargaModalLama: '', hargaBaru: '', hargaJual: '', diskonPersen: '', hargaDiskon: '', minStok: '', aktif: 1, videoKonten: false, gambarToko: '', paketBesar: false, parentSku: '', tipeStok: 'mandiri' });
   const openAdd = () => { setFotoUrl(''); setF(blank()); setFerr(''); setShowForm(true); setEditId(null); setFormTab('dasar'); hargaBaruManual.current = false; hargaDiskonManual.current = false; setFoto(''); setFotoDirty(false); };
-  const openEdit = async (i: SkuItem) => {
+
+  /**
+   * Isi form + muat foto SKU dari data yang sudah kita punya di layar.
+   * Dipakai form Ubah SKU (Master SKU) sendiri maupun tombol pintas "✏️ Edit Produk"
+   * di daftar SKU marketplace — tidak perlu mengunduh ulang daftar gambar.
+   */
+  const isiForm = (i: SkuItem, tabAwal: SkuTabKey = 'dasar') => {
     setFotoUrl('');
     setF({ sku: i.sku, nama: i.nama, grade: i.grade, kodeSupplierVarian: i.kodeSupplierVarian, statusEditGambar: i.statusEditGambar, statusUploadToko: i.statusUploadToko, supplier: i.supplier, kategori: i.kategori, satuan: i.satuan, hargaModalLama: i.hargaModalLama ? String(i.hargaModalLama) : '', hargaBaru: String(i.hargaBaru), hargaJual: String(i.hargaJual), diskonPersen: i.diskonPersen ? String(i.diskonPersen) : '', hargaDiskon: i.hargaDiskon ? String(i.hargaDiskon) : '', minStok: String(i.minStok), aktif: i.aktif, videoKonten: !!i.videoKonten, gambarToko: i.gambarToko || '', paketBesar: !!i.paketBesar, parentSku: i.parentSku || '', tipeStok: i.tipeStok === 'share' ? 'share' : 'mandiri' });
-    setFerr(''); setEditId(i.id); setShowForm(true); setFormTab('dasar'); hargaDiskonManual.current = false;
-    // Muat foto existing
+    setFerr(''); setEditId(i.id); setShowForm(true); setFormTab(tabAwal); hargaDiskonManual.current = false;
+    // Pakai foto yang sudah dimuat tabel; kalau belum ada, ambil per SKU.
+    if (gambarMap[i.sku] !== undefined) return;
     setFoto(''); setFotoDirty(false); setGambarLoading(true);
+    fetch(`/api/sku-gambar?sku=${encodeURIComponent(i.sku)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(map => { if (map && map[i.sku]) setFoto(map[i.sku]); })
+      .catch(() => {})
+      .finally(() => setGambarLoading(false));
+  };
+
+  const openEdit = async (i: SkuItem) => {
+    if (gambarMap[i.sku] === undefined) { setFoto(''); setGambarLoading(true); }
+    isiForm(i);
+    // Form Master SKU selalu membuka Data Dasar (perilaku lama tidak berubah).
+    setFormTab('dasar');
+    if (gambarMap[i.sku] !== undefined) { setFoto(gambarMap[i.sku]); setFotoDirty(false); setGambarLoading(false); return; }
     try {
       const res = await fetch(`/api/sku-gambar?sku=${encodeURIComponent(i.sku)}`);
       if (res.ok) {
@@ -428,6 +449,61 @@ export function SkuTab() {
     } catch {}
     setGambarLoading(false);
   };
+
+  /**
+   * Buka form Ubah SKU untuk satu SKU — walau SKU itu tidak sedang tampil di halaman
+   * aktif (mis. SKU marketplace yang filternya lain). Bila daftar SKU belum memuat
+   * SKU tersebut, identitasnya diambil dari endpoint ringan `?cek=<id>`.
+   */
+  const openEditById = useCallback(async (id: string, tabAwal: SkuTabKey = 'dasar'): Promise<boolean> => {
+    const lokal = skus.find(x => x.id === id);
+    if (lokal) { isiForm(lokal, tabAwal); if (gambarMap[lokal.sku] !== undefined) setFoto(gambarMap[lokal.sku]); return true; }
+    setFerr('');
+    try {
+      const res = await fetch(`/api/sku-master?cek=${encodeURIComponent(id)}`);
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (!data || !data.id) return false;
+      const item = data as SkuItem;
+      setSkus(prev => (prev.some(x => x.id === item.id) ? prev : [item, ...prev]));
+      isiForm(item, tabAwal);
+      if (gambarMap[item.sku] !== undefined) setFoto(gambarMap[item.sku]);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [skus, gambarMap, setSkus]);
+
+  /** Cari SKU dari kejadian buka-form: id → kode SKU → nama. */
+  const cariSkuUbah = useCallback((detail: DetailUbahSku): SkuItem | undefined => {
+    const id = String(detail.id || '').trim();
+    const kode = String(detail.sku || '').trim().toLowerCase();
+    const nama = String(detail.nama || '').trim().toLowerCase();
+    return skus.find(x => (id && x.id === id))
+      || skus.find(x => kode && x.sku.toLowerCase() === kode)
+      || (kode ? skus.find(x => x.sku.toLowerCase().includes(kode)) : undefined)
+      || (nama && kode ? skus.find(x => x.nama.toLowerCase() === nama) : undefined);
+  }, [skus]);
+
+  /**
+   * Shortcut dari komponen lain (dropdown SKU marketplace / Tombol "Edit Produk"):
+   * buka form Ubah SKU langsung, tanpa harus lewat daftar Master SKU & menggeser kursor.
+   */
+  useEffect(() => {
+    const buka = (e: Event) => {
+      const detail = (e as CustomEvent<DetailUbahSku>)?.detail;
+      if (!detail) return;
+      const tabAwal: SkuTabKey = detail.tabForm === 'harga' || detail.tabForm === 'toko' || detail.tabForm === 'konten'
+        ? detail.tabForm : 'dasar';
+      const item = cariSkuUbah(detail);
+      if (item) { isiForm(item, tabAwal); return; }
+      const id = String(detail.id || '').trim();
+      if (id) void openEditById(id, tabAwal);
+    };
+    window.addEventListener(EVENT_UBAH_SKU, buka);
+    return () => window.removeEventListener(EVENT_UBAH_SKU, buka);
+  }, [cariSkuUbah, openEditById]);
+
 
   /* ── Toggle toko di gambar_toko (pipe-separated) ── */
   const toggleTokoGambar = (label: string) => {
@@ -699,6 +775,35 @@ export function SkuTab() {
   /** SKU yang sedang diubah di form (dipakai penanda produksi + panel komponen). */
   const editRow = editId ? skus.find(x => x.id === editId) || null : null;
 
+  /**
+   * Urutan halaman SKU yang sedang tampil — sumber navigasi cepat ◀ ▶ di form Ubah SKU.
+   * Jadi untuk memperbaiki produk berurutan cukup mundur/maju, tanpa menutup form,
+   * kembali ke daftar, lalu mencari SKU berikutnya.
+   */
+  const urutEdit = useMemo(() => {
+    const i = editId ? paginated.findIndex(x => x.id === editId) : -1;
+    return { posisi: i, total: paginated.length, sebelum: i > 0 ? paginated[i - 1] : null, sesudah: i >= 0 && i < paginated.length - 1 ? paginated[i + 1] : null };
+  }, [paginated, editId]);
+
+  /** Pindah ke SKU tetangga di daftar tanpa menutup form Ubah SKU. */
+  const pindahEdit = (target: SkuItem | null) => { if (target) openEdit(target); };
+
+  /**
+   * Shortcut keyboard saat form Ubah SKU terbuka: **Alt + ← / Alt + →** pindah ke
+   * produk sebelumnya/berikutnya. Dipakai Alt (bukan tombol panah biasa) supaya
+   * pengetikan di dalam input — pindah kursor teks — tetap berjalan normal.
+   */
+  useEffect(() => {
+    if (!showForm || !editId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); pindahEdit(urutEdit.sebelum); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); pindahEdit(urutEdit.sesudah); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showForm, editId, urutEdit.sebelum, urutEdit.sesudah]);
+
   return (
     <div>
       <div className="mb-1 h-1 w-16 rounded-full bg-gradient-to-r from-brand-500 to-brand-300" />
@@ -765,8 +870,28 @@ export function SkuTab() {
       {showForm && (<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"><div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
         <div className="shrink-0 border-b border-slate-100 px-6 pb-3 pt-5">
           <div className="flex items-start justify-between gap-2">
-            <p className="text-lg font-bold text-slate-800">{editId ? '✏️ Ubah SKU' : '➕ Tambah SKU'}</p>
-            <button type="button" onClick={() => setShowForm(false)} aria-label="Tutup form SKU" className="text-xl leading-none text-slate-400 hover:text-slate-600">✕</button>
+            <div className="min-w-0">
+              <p className="text-lg font-bold text-slate-800">{editId ? '✏️ Ubah SKU' : '➕ Tambah SKU'}</p>
+              {editId && urutEdit.posisi >= 0 && (
+                <p className="mt-0.5 truncate font-mono text-[11px] text-slate-400" title={`${f.sku} — ${f.nama}`}>
+                  {f.sku}{urutEdit.total > 1 ? <span className="ml-1 font-sans">({urutEdit.posisi + 1}/{urutEdit.total} di halaman ini)</span> : null}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {/* Shortcut ◀ ▶: pindah produk tanpa menutup form (Alt+← / Alt+→ juga bisa). */}
+              {editId && (
+                <>
+                  <button type="button" onClick={() => pindahEdit(urutEdit.sebelum)} disabled={!urutEdit.sebelum}
+                    title={urutEdit.sebelum ? `SKU sebelumnya: ${urutEdit.sebelum.sku} (Alt+←)` : 'Sudah SKU pertama di halaman ini'} aria-label="SKU sebelumnya"
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-600 hover:border-brand-300 hover:text-brand-700 disabled:opacity-30">◀</button>
+                  <button type="button" onClick={() => pindahEdit(urutEdit.sesudah)} disabled={!urutEdit.sesudah}
+                    title={urutEdit.sesudah ? `SKU berikutnya: ${urutEdit.sesudah.sku} (Alt+→)` : 'Sudah SKU terakhir di halaman ini'} aria-label="SKU berikutnya"
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-600 hover:border-brand-300 hover:text-brand-700 disabled:opacity-30">▶</button>
+                </>
+              )}
+              <button type="button" onClick={() => setShowForm(false)} aria-label="Tutup form SKU" className="text-xl leading-none text-slate-400 hover:text-slate-600">✕</button>
+            </div>
           </div>
 
           {/* ── Navigasi tab form SKU ── */}

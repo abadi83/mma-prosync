@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { rupiah, ringkasListing, hitungListing, analisisDiskon } from '@/app/lib/skuTokoListing';
 import { SkuTayangKeTokoLain } from './SkuTayangKeTokoLain';
 import { hitungUsulanTayang } from './skuListingUsulan';
+import { mintaUbahSku } from './bukaUbahSku';
 
 interface Listing {
   id: string;
@@ -219,6 +220,10 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                 </span>
                 <button type="button" onClick={() => bukaEdit(l)} title="Edit harga & diskon toko ini"
                   className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-brand-100 hover:text-brand-700">✏️</button>
+                {/* Shortcut: buka form Ubah SKU (tab Harga) untuk produk ini tanpa keluar dari panel. */}
+                <button type="button" onClick={() => mintaUbahSku({ id: skuId, tabForm: 'harga' })}
+                  title="Buka form Ubah SKU (tab Harga) untuk produk ini"
+                  className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-brand-100 hover:text-brand-700">✏️ Produk</button>
               </div>
 
               {/* ── Form edit harga per toko ── */}

@@ -12,6 +12,20 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.1 — Edit Produk langsung dari laporan & pindah SKU tanpa menutup form
+
+**Tipe:** update
+**Oleh:** Tim MMA
+
+Mengubah satu produk tidak lagi harus lewat daftar Master SKU dan menggeser kursor. Dari laporan di tab **📥 Upload Produk MP**, tombol **✏️ Edit Produk** pada baris yang bermasalah langsung membuka form **Ubah SKU** untuk produk itu — dengan tab **Harga** sudah aktif.
+
+- Tombol **✏️ Edit Produk** tersedia di **📊 Laporan Harga vs Target Margin**, **🔀 Laporan Sinkron Harga Jual vs Usulan MP**, panel **🏪 Tayang di Marketplace** (tombol **✏️ Produk** di tiap toko), dan panel **⚠️ SKU ada di Marketplace tapi BELUM terdaftar** (muncul bila kode SKU-nya sudah ada di Master SKU).
+- Form terbuka langsung di tab **💰 Harga**, jadi angka yang perlu disesuaikan (Harga Jual / Diskon) sudah terlihat tanpa berpindah tab lagi.
+- Navigasi cepat **◀ ▶** di judul form Ubah SKU memindahkan form ke produk sebelumnya/berikutnya pada halaman yang sedang ditampilkan — tanpa menutup form lalu mencari SKU lagi. Bisa juga dengan **Alt + ← / Alt + →**; judul menampilkan posisi (`SKU` dan `x/y`) agar tidak salah produk.
+- Alur simpan, harga, HPP, dan pencatatan aktivitas tidak berubah — hanya jalan pintas menuju form yang sudah ada.
+
+<!-- key: rilis-1-9-1-edit-produk-langsung-dan-navigasi-sku -->
+
 ## 1.9.0 — Preview & Ubah SKU lebih ringkas, SKU Produksi ditandai hitam-putih
 
 **Tipe:** update

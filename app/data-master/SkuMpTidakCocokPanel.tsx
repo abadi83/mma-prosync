@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { rupiah } from '@/app/lib/skuTokoListing';
+import { useSkus } from '@/app/context/SkuContext';
+import { mintaUbahSku } from './bukaUbahSku';
 
 interface Item {
   id: string;
@@ -27,6 +29,7 @@ const fmtTanggal = (iso: string) => {
  * Data tersimpan saat upload produk MP, sehingga bisa ditindaklanjuti kapan saja.
  */
 export function SkuMpTidakCocokPanel() {
+  const { skus } = useSkus();
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -130,6 +133,16 @@ export function SkuMpTidakCocokPanel() {
     ? items.filter(i => i.skuMp.toLowerCase().includes(q) || i.namaMp.toLowerCase().includes(q) || i.marketplace.toLowerCase().includes(q))
     : items;
 
+  /**
+   * SKU master yang sudah punya kode sama dengan SKU MP ini.
+   * Kalau ada, baris bisa langsung dibuka di form Ubah SKU (shortcut) alih-alih
+   * dimasukkan ulang lewat tombol "Masukkan ke Master SKU".
+   */
+  const skuMasterDari = (skuMp: string) => {
+    const kode = String(skuMp || '').trim().toLowerCase();
+    return kode ? skus.find(s => s.sku.toLowerCase() === kode) : undefined;
+  };
+
   const perMp = items.reduce<Record<string, number>>((acc, i) => {
     acc[i.marketplace] = (acc[i.marketplace] || 0) + 1;
     return acc;
@@ -221,8 +234,20 @@ export function SkuMpTidakCocokPanel() {
                       <td className="px-2 py-1 font-semibold text-amber-800">{rupiah(i.hargaReal)}</td>
                       <td className="px-2 py-1 text-[10px] text-slate-400">{fmtTanggal(i.terakhirLihat)}</td>
                       <td className="px-2 py-1">
-                        <button type="button" onClick={() => void abaikan(i.id)} title="Abaikan SKU ini"
-                          className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 hover:bg-red-100 hover:text-red-600">✕</button>
+                        <div className="flex items-center gap-1">
+                          {(() => {
+                            const master = skuMasterDari(i.skuMp);
+                            if (!master) return null;
+                            // Sudah ada di master dengan kode sama → buka form Ubah SKU (tab Harga).
+                            return (
+                              <button type="button" onClick={() => mintaUbahSku({ id: master.id, sku: master.sku, tabForm: 'harga' })}
+                                title={`SKU ini sudah ada di Master SKU (${master.sku}) — buka form Ubah SKU`}
+                                className="whitespace-nowrap rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700 hover:bg-brand-200">✏️ Edit Produk</button>
+                            );
+                          })()}
+                          <button type="button" onClick={() => void abaikan(i.id)} title="Abaikan SKU ini"
+                            className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 hover:bg-red-100 hover:text-red-600">✕</button>
+                        </div>
                       </td>
                     </tr>
                   ))}
