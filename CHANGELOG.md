@@ -12,6 +12,29 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.0 — Preview & Ubah SKU lebih ringkas, SKU Produksi ditandai hitam-putih
+
+**Tipe:** update
+**Oleh:** Tim MMA
+
+Jendela **Preview (Detail SKU)** dan **Ubah SKU** di Master SKU kini **lebih lebar** sehingga isinya tidak terlalu panjang ke bawah — saat digulir, judul dan tombol aksi tetap terlihat di atas/bawah.
+
+- Kedua jendela memakai lebar layar yang lebih besar (`max-w-4xl`) dengan **header dan footer tetap** (*sticky*): judul, tombol ✕, dan tombol **Tutup / Simpan** selalu terjangkau tanpa harus menggulir kembali ke atas.
+- Isi yang bisa digulir hanya bagian tengahnya, jadi navigasi tab (Data Dasar / Harga / Toko MP / Konten) tetap menempel di atas saat form diubah.
+- Data dasar di Preview kini tersusun **2–4 kolom** mengikuti lebar layar, bukan lagi 2 kolom panjang.
+- Klik di luar jendela Preview ikut menutupnya (sama seperti jendela lain di aplikasi).
+
+**Penanda SKU Produksi**
+
+- SKU rakitan diberi label **⚫ "🔧 SKU Produksi"** dengan **latar hitam dan tulisan putih** di Preview (Detail SKU), di form Ubah SKU (tab Data Dasar), dan di form SKU Produksi — jadi langsung terlihat bedanya dengan SKU biasa. Arahkan kursor ke label untuk melihat HPP.
+- Panel **🧱 Komponen & Bahan** menampilkan rincian bahan Master, bahan manual, dan biaya jasa beserta qty × harga, subtotal, serta **total HPP** — tersedia di Preview popup maupun di tab **Data Dasar** saat mengubah SKU.
+- Dari panel tersebut tersedia tombol menuju tab **🔧 SKU Produksi** untuk mengubah komponen & jasa, plus tombol **🔧 SKU Produksi** di footer Preview untuk SKU rakitan.
+- Bila rincian komponen tidak bisa dimuat, panel tetap menampilkan HPP tersimpan terakhir agar informasinya tidak hilang.
+
+Tidak ada perubahan pada alur simpan, harga, maupun perhitungan HPP yang sudah berjalan — hanya tampilan dan informasi tambahan.
+
+<!-- key: rilis-1-9-0-preview-ubah-sku-dan-penanda-produksi -->
+
 ## 1.8.0 — SKU Produksi mudah dikenali & bahan bisa dicari
 
 **Tipe:** fitur

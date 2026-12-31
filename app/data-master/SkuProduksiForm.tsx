@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { rupiah } from '@/app/lib/skuTokoListing';
 import { hitungHppProduksi, rekomendasiHargaProduksi } from '@/app/lib/skuProduksi';
 import { PilihBahanMaster } from './PilihBahanMaster';
+import { LabelSkuProduksi } from './SkuProduksiInfo';
 
 type Tipe = 'bahan_master' | 'bahan_manual' | 'jasa';
 
@@ -306,7 +307,10 @@ export function SkuProduksiForm({ tokoList, editId, dariExisting = false, onSele
       {err && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="alert">{err}</p>}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-3">
-        <p className="text-xs font-bold text-slate-700">📋 Identitas Produk</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-bold text-slate-700">📋 Identitas Produk</p>
+          <LabelSkuProduksi hpp={hit.totalHpp} />
+        </div>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold text-slate-600">SKU Produksi *</span>

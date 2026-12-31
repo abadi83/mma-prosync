@@ -45,6 +45,19 @@ export default function DataMasterPage() {
       .catch(() => setTokoList([]));
   }, []);
 
+  /**
+   * Pindah tab dari komponen lain (mis. tombol "Ubah komponen" di form Ubah SKU
+   * yang menitipkan event `data-master-tab`). Tidak mengubah alur tab bawaan.
+   */
+  useEffect(() => {
+    const pindah = (e: Event) => {
+      const tujuan = (e as CustomEvent<{ tab?: Tab }>)?.detail?.tab;
+      if (tujuan && TABS.some(t => t.key === tujuan)) setTab(tujuan);
+    };
+    window.addEventListener('data-master-tab', pindah);
+    return () => window.removeEventListener('data-master-tab', pindah);
+  }, []);
+
   return (
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8">
       <header className="rounded-3xl bg-gradient-to-br from-brand-700 via-brand-500 to-brand-300 p-5 text-white shadow-lg sm:p-7">
