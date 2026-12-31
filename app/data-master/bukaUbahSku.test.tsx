@@ -74,6 +74,31 @@ describe('Shortcut "Edit Produk" — buka form Ubah SKU langsung', () => {
     expect(screen.getByTitle('SKU-B — Produk B')).toBeInTheDocument();
   });
 
+  it('form tidak freeze walau permintaan foto menggantung: Batal & Simpan tetap aktif', async () => {
+    // /api/sku-gambar tidak pernah menjawab (simulasi server lambat / koneksi putus).
+    const fn = vi.fn(async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/sku-gambar')) return new Promise<Response>(() => {});
+      if (url.includes('/api/sku-master') && !url.includes('cek-duplikat')) return Response.json([SKU_A, SKU_B]);
+      return Response.json([]);
+    });
+    vi.stubGlobal('fetch', fn);
+    render(<SkuProvider><SkuTab /></SkuProvider>);
+    await screen.findByText(/Master SKU/i);
+
+    // Buka lewat ✏️ di baris tabel (jalur yang dulu mengunci tombol).
+    fireEvent.click(screen.getAllByRole('button', { name: '✏️' })[0]);
+    await waitFor(() => expect(screen.getByText(/Ubah SKU/)).toBeInTheDocument());
+
+    expect(screen.getByRole('button', { name: 'Batal' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+
+    // Simpan/Update benar-benar mengirim perubahan (PUT) dan menutup form.
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(screen.queryByText(/Ubah SKU/)).toBeNull());
+    expect(fn.mock.calls.some(c => String(c[0]).includes('/api/sku-master') && (c[1] as any)?.method === 'PUT')).toBe(true);
+  });
+
   it('SKU yang belum dimuat diambil lewat ?cek=<id> lalu form tetap terbuka', async () => {
     const fn = await renderSiap();
 

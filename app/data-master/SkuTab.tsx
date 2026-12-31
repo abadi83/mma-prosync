@@ -3,6 +3,33 @@ import { todayLocal } from '@/app/lib/dateLocal';
 import { SkuPricingNote } from './SkuPricingNote';
 
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+
+/**
+ * Ambil JSON dengan batas waktu + pembatalan.
+ *
+ * Bug yang diperbaiki: saat form Ubah SKU dibuka, foto SKU diambil lewat fetch tanpa
+ * batas waktu. Bila request itu menggantung (server lambat / koneksi putus), status
+ * "memuat gambar" tidak pernah selesai sehingga tombol **Batal**, **✕**, dan
+ * **Simpan/Update** tetap disabled — form terlihat freeze dan tidak bisa ditutup.
+ * Sekarang permintaan selalu selesai (berhasil, gagal, atau timeout) sehingga tombol
+ * kembali aktif; data produk tetap tampil walau fotonya gagal dimuat.
+ */
+async function ambilJson(url: string, timeoutMs = 12000): Promise<any | null> {
+  if (typeof AbortController === 'undefined') {
+    try { const r = await fetch(url); return r.ok ? await r.json() : null; } catch { return null; }
+  }
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: ctl.signal });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 import * as XLSX from 'xlsx';
 import { buildSkuWorkbook } from './skuExport';
 import { fetchSkuImage } from './skuImageUrl';
@@ -145,6 +172,8 @@ export function SkuTab() {
   const [f, setF] = useState({ sku: '', nama: '', grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '', supplier: '', kategori: '', satuan: 'pcs', hargaModalLama: '', hargaBaru: '', hargaJual: '', diskonPersen: '', hargaDiskon: '', minStok: '', aktif: 1, videoKonten: false, gambarToko: '', paketBesar: false, parentSku: '', tipeStok: 'mandiri' });
   const [ferr, setFerr] = useState('');
   const [uploading, setUploading] = useState(false);
+  /** TRUE selama satu SKU sedang disimpan (mencegah klik ganda + menampilkan status). */
+  const [menyimpan, setMenyimpan] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const hargaBaruManual = useRef(false);
   const hargaDiskonManual = useRef(false);
@@ -424,30 +453,22 @@ export function SkuTab() {
     setFotoUrl('');
     setF({ sku: i.sku, nama: i.nama, grade: i.grade, kodeSupplierVarian: i.kodeSupplierVarian, statusEditGambar: i.statusEditGambar, statusUploadToko: i.statusUploadToko, supplier: i.supplier, kategori: i.kategori, satuan: i.satuan, hargaModalLama: i.hargaModalLama ? String(i.hargaModalLama) : '', hargaBaru: String(i.hargaBaru), hargaJual: String(i.hargaJual), diskonPersen: i.diskonPersen ? String(i.diskonPersen) : '', hargaDiskon: i.hargaDiskon ? String(i.hargaDiskon) : '', minStok: String(i.minStok), aktif: i.aktif, videoKonten: !!i.videoKonten, gambarToko: i.gambarToko || '', paketBesar: !!i.paketBesar, parentSku: i.parentSku || '', tipeStok: i.tipeStok === 'share' ? 'share' : 'mandiri' });
     setFerr(''); setEditId(i.id); setShowForm(true); setFormTab(tabAwal); hargaDiskonManual.current = false;
-    // Pakai foto yang sudah dimuat tabel; kalau belum ada, ambil per SKU.
-    if (gambarMap[i.sku] !== undefined) return;
-    setFoto(''); setFotoDirty(false); setGambarLoading(true);
-    fetch(`/api/sku-gambar?sku=${encodeURIComponent(i.sku)}`)
-      .then(r => (r.ok ? r.json() : null))
-      .then(map => { if (map && map[i.sku]) setFoto(map[i.sku]); })
-      .catch(() => {})
-      .finally(() => setGambarLoading(false));
+    // Foto berasal dari peta gambar tabel; tidak ada yang perlu ditunggu.
+    // Penting: status "memuat gambar" selalu dipastikan SELESAI di sini, karena
+    // tombol Batal/Simpan di form disabled selama status itu menyala.
+    setFoto(gambarMap[i.sku] || '');
+    setFotoDirty(false);
+    setGambarLoading(false);
   };
 
   const openEdit = async (i: SkuItem) => {
-    if (gambarMap[i.sku] === undefined) { setFoto(''); setGambarLoading(true); }
     isiForm(i);
     // Form Master SKU selalu membuka Data Dasar (perilaku lama tidak berubah).
     setFormTab('dasar');
-    if (gambarMap[i.sku] !== undefined) { setFoto(gambarMap[i.sku]); setFotoDirty(false); setGambarLoading(false); return; }
-    try {
-      const res = await fetch(`/api/sku-gambar?sku=${encodeURIComponent(i.sku)}`);
-      if (res.ok) {
-        const map = await res.json();
-        if (map && map[i.sku]) setFoto(map[i.sku]);
-      }
-    } catch {}
-    setGambarLoading(false);
+    // Foto sudah ada di peta gambar tabel (atau memang belum ada) → tidak mengunduh.
+    if (gambarMap[i.sku] !== undefined) return;
+    const map = await ambilJson(`/api/sku-gambar?sku=${encodeURIComponent(i.sku)}`);
+    if (map && map[i.sku]) setGambarMap(prev => ({ ...prev, [i.sku]: map[i.sku] }));
   };
 
   /**
@@ -457,7 +478,7 @@ export function SkuTab() {
    */
   const openEditById = useCallback(async (id: string, tabAwal: SkuTabKey = 'dasar'): Promise<boolean> => {
     const lokal = skus.find(x => x.id === id);
-    if (lokal) { isiForm(lokal, tabAwal); if (gambarMap[lokal.sku] !== undefined) setFoto(gambarMap[lokal.sku]); return true; }
+    if (lokal) { isiForm(lokal, tabAwal); return true; }
     setFerr('');
     try {
       const res = await fetch(`/api/sku-master?cek=${encodeURIComponent(id)}`);
@@ -466,13 +487,14 @@ export function SkuTab() {
       if (!data || !data.id) return false;
       const item = data as SkuItem;
       setSkus(prev => (prev.some(x => x.id === item.id) ? prev : [item, ...prev]));
+      // Form jangan sampai gagal terbuka hanya karena state lain: isiForm selalu
+      // menutup status "memuat gambar".
       isiForm(item, tabAwal);
-      if (gambarMap[item.sku] !== undefined) setFoto(gambarMap[item.sku]);
       return true;
     } catch {
       return false;
     }
-  }, [skus, gambarMap, setSkus]);
+  }, [skus, setSkus]);
 
   /** Cari SKU dari kejadian buka-form: id → kode SKU → nama. */
   const cariSkuUbah = useCallback((detail: DetailUbahSku): SkuItem | undefined => {
@@ -524,8 +546,20 @@ export function SkuTab() {
   };
 
   const save = async () => {
-    if (gambarLoading) return;
+    // Jangan memblokir penyimpanan hanya karena foto masih diproses di latar.
+    // (Dulu: `if (gambarLoading) return;` — tombol Simpan diam saja tanpa pesan.)
     if (!f.sku || !f.nama) { setFerr('SKU dan Nama wajib diisi.'); return; }
+    setMenyimpan(true); setFerr('');
+    try {
+      await simpanSku();
+    } catch (err: any) {
+      setFerr('Gagal menyimpan ke server: ' + (err?.message || 'koneksi gagal'));
+    } finally {
+      setMenyimpan(false);
+    }
+  };
+
+  const simpanSku = async () => {
     const hargaBaruFinal = +f.hargaBaru || +f.hargaModalLama || 0;
     const hargaModalFinal = +f.hargaModalLama || 0;
     const oldItem = editId ? skus.find(x => x.id === editId) : null;
@@ -557,26 +591,37 @@ export function SkuTab() {
       tipeStok: f.tipeStok === 'share' ? 'share' : 'mandiri',
     };
 
-    try {
-      if (editId) {
-        await fetch('/api/sku-master', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editId, ...item }) });
-        setSkus(prev => prev.map(x => x.id === editId ? { ...x, ...item, id: editId } : x));
-      } else {
-        const res = await fetch('/api/sku-master', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) });
-        const json = await res.json();
-        if (!res.ok || json.error) { setFerr(json.error || 'Gagal menyimpan ke server.'); return; }
-        const newItem = json.item || { ...item, id: `tmp-${Date.now()}` };
-        setSkus(prev => [newItem, ...prev.filter(x => x.sku !== newItem.sku)]);
-        setPage(1);
-      }
-    } catch (err: any) {
-      setFerr('Gagal menyimpan ke server: ' + (err?.message || 'koneksi gagal'));
+    const res = editId
+      ? await fetch('/api/sku-master', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editId, ...item }) })
+      : await fetch('/api/sku-master', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) });
+    const json = await res.json().catch(() => ({} as any));
+    if (!res.ok || json?.error) {
+      // Server menolak (mis. kode SKU bentrok): beri pesan jelas, form tetap terbuka
+      // dan tombol Simpan kembali aktif supaya bisa diperbaiki lalu dicoba lagi.
+      setFerr(json?.error || 'Gagal menyimpan ke server.');
       return;
     }
 
-    // Simpan foto kalau berubah
+    if (editId) {
+      setSkus(prev => prev.map(x => x.id === editId ? { ...x, ...item, id: editId } : x));
+    } else {
+      const newItem = json?.item || { ...item, id: `tmp-${Date.now()}` };
+      setSkus(prev => [newItem, ...prev.filter(x => x.sku !== newItem.sku)]);
+      setPage(1);
+    }
+
+    // Simpan foto kalau berubah — dibatasi waktunya; kegagalan foto tidak boleh
+    // menahan penutupan form (data SKU sudah tersimpan di langkah sebelumnya).
     if (fotoDirty) {
-      try { await fetch('/api/sku-gambar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sku: f.sku, gambar: foto }) }); } catch {}
+      try {
+        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const t = ctl ? setTimeout(() => ctl.abort(), 20000) : null;
+        try {
+          await fetch('/api/sku-gambar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sku: f.sku, gambar: foto }), signal: ctl?.signal });
+        } finally {
+          if (t) clearTimeout(t);
+        }
+      } catch {}
     }
 
     setShowForm(false);
@@ -1083,7 +1128,10 @@ export function SkuTab() {
             <label className="flex items-center gap-2"><input type="checkbox" checked={f.aktif === 1} onChange={e => setF({ ...f, aktif: e.target.checked ? 1 : 0 })} className="rounded" /><span className="text-xs font-semibold text-slate-600">Aktif</span></label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={!!f.paketBesar} onChange={e => setF({ ...f, paketBesar: e.target.checked })} className="rounded accent-orange-500" /><span className="text-xs font-semibold text-orange-600">🚛 Paket Besar</span></label>
           </div>
-          <div className="mt-3 flex justify-end gap-2"><button disabled={gambarLoading} onClick={() => setShowForm(false)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600">Batal</button><button disabled={gambarLoading} onClick={save} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white">{editId ? 'Update' : 'Simpan'}</button></div>
+          <div className="mt-3 flex justify-end gap-2">
+            <button disabled={menyimpan} onClick={() => setShowForm(false)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50">Batal</button>
+            <button disabled={menyimpan} onClick={save} className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{menyimpan ? '⏳ Menyimpan…' : (editId ? 'Update' : 'Simpan')}</button>
+          </div>
         </div>
       </div></div>)}
 

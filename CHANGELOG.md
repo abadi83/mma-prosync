@@ -12,6 +12,21 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.2 — Form Ubah SKU tidak lagi freeze saat simpan / tutup
+
+**Tipe:** perbaikan
+**Oleh:** Tim MMA
+
+Form **✏️ Ubah SKU** bisa terlihat *freeze*: tombol **Simpan/Update**, **Batal**, dan **✕** tidak bereaksi setelah produk diubah. Penyebabnya: saat form dibuka, foto SKU diambil lewat permintaan tanpa batas waktu; selama permintaan itu belum selesai, tombol-tombol tersebut dinonaktifkan — dan bila permintaannya menggantung, statusnya tidak pernah selesai.
+
+- Tombol **Batal** dan **Simpan/Update** tidak lagi bergantung pada proses foto. Tombol Simpan langsung mengirim perubahan dan menampilkan **⏳ Menyimpan…** selama proses berjalan agar jelas sedang bekerja.
+- Permintaan foto saat form dibuka kini punya **batas waktu** — bila lambat/gagal, data produk tetap tampil dan tombol langsung aktif kembali (tanpa pesan error yang mengganggu).
+- Penyimpanan foto punya batas waktu sendiri dan **tidak menahan penutupan form**: data SKU sudah tersimpan lebih dulu, jadi form tetap tertutup walau foto gagal diunggah.
+- Bila server menolak penyimpanan (mis. kode SKU sudah dipakai), pesan penyebabnya tampil di form dan tombol Simpan tetap bisa dipakai lagi — sebelumnya form hanya diam.
+- Tombol Simpan dikunci saat proses berjalan agar tidak terkirim dua kali.
+
+<!-- key: rilis-1-9-2-form-ubah-sku-tidak-freeze -->
+
 ## 1.9.1 — Edit Produk langsung dari laporan & pindah SKU tanpa menutup form
 
 **Tipe:** update
