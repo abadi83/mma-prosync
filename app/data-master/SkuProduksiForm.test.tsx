@@ -127,7 +127,9 @@ describe('SkuProduksiForm', () => {
     });
     expect((screen.getByPlaceholderText('cth: Lemari Portable Wastafel') as HTMLInputElement).value)
       .toBe('Lemari Portable Wastafel');
-    expect((screen.getByPlaceholderText('cth: Furnitur') as HTMLInputElement).value).toBe('Furnitur');
+    // Kategori tampil sebagai dropdown; nilai lama yang tidak ada di daftar baku
+    // tetap ditampilkan sebagai teks bebas (tidak hilang saat disimpan).
+    expect((screen.getByLabelText('Kategori') as HTMLInputElement).value).toBe('Furnitur');
 
     // Endpoint lama (seluruh katalog) tidak dipakai lagi untuk identitas.
     const dipakai = fn.mock.calls.map(c => String(c[0]));
@@ -227,18 +229,20 @@ describe('SkuProduksiForm', () => {
 
     render(<SkuProduksiForm tokoList={tokoList} onSelesai={vi.fn()} onBatal={vi.fn()} />);
 
-    // Baris "bahan master" default memakai pemilih yang bisa diketik.
-    const pencari = await screen.findByRole('combobox');
-    expect(pencari).toHaveAttribute('placeholder', 'Ketik kode / nama bahan…');
+    // Baris "bahan master" default memakai pemilih yang bisa diketik — dicari lewat
+    // placeholder-nya karena form kini juga punya dropdown Kategori/Sub Kategori.
+    const pencari = screen.getByPlaceholderText(/Ketik kode \/ nama bahan/);
 
     fireEvent.focus(pencari);
     fireEvent.change(pencari, { target: { value: 'sekrup' } });
 
-    const opsi = screen.getAllByRole('option');
-    expect(opsi).toHaveLength(1);
-    expect(opsi[0]).toHaveTextContent('Sekrup 10mm');
+    await waitFor(() => expect(screen.getByText('Sekrup 10mm')).toBeInTheDocument());
 
-    fireEvent.mouseDown(opsi[0]);
+    // Pilih bahan lewat keyboard: ↓ (pilih hasil pertama) lalu Enter — cara resmi
+    // pemilih. Memilih per posisi option tidak bisa diandalkan lagi karena dropdown
+    // Kategori di form ini juga memakai role option.
+    fireEvent.keyDown(pencari, { key: 'ArrowDown' });
+    fireEvent.keyDown(pencari, { key: 'Enter' });
 
     // Harga satuan & nama terisi otomatis dari Master SKU, HPP ikut dihitung.
     await waitFor(() => {

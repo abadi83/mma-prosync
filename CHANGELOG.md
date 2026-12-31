@@ -12,6 +12,24 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.5 — Kategori & Sub Kategori jadi dropdown di form SKU (Master SKU lebih rapi)
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+Isian **Kategori** di form Tambah/Ubah SKU sebelumnya teks bebas sehingga banyak yang kosong dan penulisannya tidak seragam. Sekarang tersedia daftar **kategori & sub kategori baku** yang bisa dipilih langsung.
+
+- **Dropdown Kategori** di form Tambah/Ubah SKU (Master SKU) dan form SKU Produksi, berisi 14 kategori baku: Material Dasar, Besi dan Baja, Kayu dan Papan, Atap dan Plafon, Cat dan Finishing, Pipa dan Sanitasi, Listrik dan Lampu, Keramik dan Lantai, Paku/Baut/Pengikat, Aksesoris Pintu-Jendela-Furnitur, Lem dan Bahan Kimia, Alat Tukang Manual, Alat Listrik, Keselamatan Kerja.
+- **Dropdown Sub Kategori** (baru, total 78 pilihan) otomatis mengikuti kategori yang dipilih dan ikut tersimpan di Master SKU. Ganti kategori → sub kategori dikosongkan agar tetap konsisten.
+- Nilai lama yang **tidak ada di daftar tetap ditampilkan** sebagai teks bebas — tidak ada data yang hilang. Tombol **➕ Tambah Baru...** tetap ada untuk mengisi kategori di luar daftar.
+- Kolom **Kategori** di tabel Master SKU kini menampilkan `Kategori › Sub Kategori`, dan **Detail SKU** menambah baris **Sub Kategori**.
+- **Upload/Download Excel Master SKU** mengenal kolom **Sub Kategori** tepat setelah Kategori. File lama (tanpa kolom itu) tetap terbaca, dan impor yang tidak mengirim sub kategori **tidak menimpa** isian yang sudah ada.
+- Endpoint baru **`GET/PUT /api/kategori-sub`** (+ migrasi `053`, `054`) menyimpan daftar kategori & sub kategori per toko.
+
+Alur simpan SKU, HPP, harga, stok, dan laporan tidak berubah: kategori tetap disimpan sebagai teks (bukan foreign key), jadi tidak ada constraint baru yang bisa menggagalkan penyimpanan.
+
+<!-- key: rilis-1-9-5-kategori-sub-kategori-master-sku -->
+
 ## 1.9.4 — Laporan Stok lebih rapi: scroll di atas, urut Stok/Nilai terbanyak, badge SKU Produksi
 
 **Tipe:** update

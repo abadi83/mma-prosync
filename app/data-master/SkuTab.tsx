@@ -46,6 +46,11 @@ import SkuTableScroll from './SkuTableScroll';
 import { BadgeProduksi } from './BadgeProduksi';
 import { LabelSkuProduksi, PanelKomponenProduksi } from './SkuProduksiInfo';
 import { EVENT_UBAH_SKU, type DetailUbahSku } from './bukaUbahSku';
+import { PilihKategori } from './PilihKategori';
+import {
+  KATEGORI_CADANGAN, kategoriDariSub, opsiKategori, opsiSubKategori,
+  type KategoriPilihan,
+} from '@/app/lib/kategoriSku';
 
 /**
  * Buka tab 🔧 SKU Produksi di halaman Data Master.
@@ -169,7 +174,53 @@ export function SkuTab() {
       if (d) setKanalSettings({ pajakPersen: Number(d.pajakPersen) || 0, operasionalPersen: Number(d.operasionalPersen) || 0, marginWebPersen: Number(d.marginWebPersen) || 0, marginResellerPersen: Number(d.marginResellerPersen) || 0 });
     }).catch(() => {});
   }, []);
-  const [f, setF] = useState({ sku: '', nama: '', grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '', supplier: '', kategori: '', satuan: 'pcs', hargaModalLama: '', hargaBaru: '', hargaJual: '', diskonPersen: '', hargaDiskon: '', minStok: '', aktif: 1, videoKonten: false, gambarToko: '', paketBesar: false, parentSku: '', tipeStok: 'mandiri' });
+  const [f, setF] = useState({ sku: '', nama: '', grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '', supplier: '', kategori: '', subKategori: '', satuan: 'pcs', hargaModalLama: '', hargaBaru: '', hargaJual: '', diskonPersen: '', hargaDiskon: '', minStok: '', aktif: 1, videoKonten: false, gambarToko: '', paketBesar: false, parentSku: '', tipeStok: 'mandiri' });
+
+  /* ── Daftar kategori & sub kategori baku (sumber dropdown isian SKU) ──
+     Kategori tetap disimpan sebagai teks, jadi bila endpoint belum tersedia
+     (mis. migrasi belum dijalankan) form tetap bisa dipakai dengan daftar cadangan. */
+  const [kategoriDaftar, setKategoriDaftar] = useState<KategoriPilihan[]>([]);
+  useEffect(() => {
+    let aktif = true;
+    fetch('/api/kategori-sub')
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: unknown) => {
+        if (!aktif) return;
+        const list = Array.isArray(d) ? (d as KategoriPilihan[]) : [];
+        setKategoriDaftar(list.length > 0 ? list : KATEGORI_CADANGAN);
+      })
+      .catch(() => { if (aktif) setKategoriDaftar(KATEGORI_CADANGAN); });
+    return () => { aktif = false; };
+  }, []);
+
+  /** Kategori yang sudah terpakai di data SKU (supaya nilai lama tetap bisa dipilih). */
+  const kategoriTerpakai = useMemo(
+    () => Array.from(new Set(skus.map(s => (s.kategori || '').trim()).filter(Boolean))),
+    [skus]
+  );
+  /** Sub kategori yang sudah terpakai, per kategori terpilih. */
+  const subTerpakai = useMemo(
+    () => {
+      const kunci = (f.kategori || '').trim().toLowerCase();
+      if (!kunci) return [];
+      return Array.from(new Set(
+        skus
+          .filter(s => (s.kategori || '').trim().toLowerCase() === kunci)
+          .map(s => (s.subKategori || '').trim())
+          .filter(Boolean)
+      ));
+    },
+    [skus, f.kategori]
+  );
+  const opsiKategoriTersedia = useMemo(
+    () => opsiKategori(kategoriDaftar, kategoriTerpakai),
+    [kategoriDaftar, kategoriTerpakai]
+  );
+  const opsiSubTersedia = useMemo(
+    () => opsiSubKategori(kategoriDaftar, f.kategori, subTerpakai),
+    [kategoriDaftar, f.kategori, subTerpakai]
+  );
+
   const [ferr, setFerr] = useState('');
   const [uploading, setUploading] = useState(false);
   /** TRUE selama satu SKU sedang disimpan (mencegah klik ganda + menampilkan status). */
@@ -441,7 +492,7 @@ export function SkuTab() {
 
   const goPage = (p: number) => setPage(Math.max(1, Math.min(totalPages, p)));
 
-  const blank = () => ({ sku: '', nama: '', grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '', supplier: '', kategori: '', satuan: 'pcs', hargaModalLama: '', hargaBaru: '', hargaJual: '', diskonPersen: '', hargaDiskon: '', minStok: '', aktif: 1, videoKonten: false, gambarToko: '', paketBesar: false, parentSku: '', tipeStok: 'mandiri' });
+  const blank = () => ({ sku: '', nama: '', grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '', supplier: '', kategori: '', subKategori: '', satuan: 'pcs', hargaModalLama: '', hargaBaru: '', hargaJual: '', diskonPersen: '', hargaDiskon: '', minStok: '', aktif: 1, videoKonten: false, gambarToko: '', paketBesar: false, parentSku: '', tipeStok: 'mandiri' });
   const openAdd = () => { setFotoUrl(''); setF(blank()); setFerr(''); setShowForm(true); setEditId(null); setFormTab('dasar'); hargaBaruManual.current = false; hargaDiskonManual.current = false; setFoto(''); setFotoDirty(false); };
 
   /**
@@ -451,7 +502,7 @@ export function SkuTab() {
    */
   const isiForm = (i: SkuItem, tabAwal: SkuTabKey = 'dasar') => {
     setFotoUrl('');
-    setF({ sku: i.sku, nama: i.nama, grade: i.grade, kodeSupplierVarian: i.kodeSupplierVarian, statusEditGambar: i.statusEditGambar, statusUploadToko: i.statusUploadToko, supplier: i.supplier, kategori: i.kategori, satuan: i.satuan, hargaModalLama: i.hargaModalLama ? String(i.hargaModalLama) : '', hargaBaru: String(i.hargaBaru), hargaJual: String(i.hargaJual), diskonPersen: i.diskonPersen ? String(i.diskonPersen) : '', hargaDiskon: i.hargaDiskon ? String(i.hargaDiskon) : '', minStok: String(i.minStok), aktif: i.aktif, videoKonten: !!i.videoKonten, gambarToko: i.gambarToko || '', paketBesar: !!i.paketBesar, parentSku: i.parentSku || '', tipeStok: i.tipeStok === 'share' ? 'share' : 'mandiri' });
+    setF({ sku: i.sku, nama: i.nama, grade: i.grade, kodeSupplierVarian: i.kodeSupplierVarian, statusEditGambar: i.statusEditGambar, statusUploadToko: i.statusUploadToko, supplier: i.supplier, kategori: i.kategori, subKategori: i.subKategori || '', satuan: i.satuan, hargaModalLama: i.hargaModalLama ? String(i.hargaModalLama) : '', hargaBaru: String(i.hargaBaru), hargaJual: String(i.hargaJual), diskonPersen: i.diskonPersen ? String(i.diskonPersen) : '', hargaDiskon: i.hargaDiskon ? String(i.hargaDiskon) : '', minStok: String(i.minStok), aktif: i.aktif, videoKonten: !!i.videoKonten, gambarToko: i.gambarToko || '', paketBesar: !!i.paketBesar, parentSku: i.parentSku || '', tipeStok: i.tipeStok === 'share' ? 'share' : 'mandiri' });
     setFerr(''); setEditId(i.id); setShowForm(true); setFormTab(tabAwal); hargaDiskonManual.current = false;
     // Foto berasal dari peta gambar tabel; tidak ada yang perlu ditunggu.
     // Penting: status "memuat gambar" selalu dipastikan SELESAI di sini, karena
@@ -582,7 +633,7 @@ export function SkuTab() {
 
     const item: Omit<SkuItem, 'id'> = {
       sku: f.sku, nama: f.nama, grade: f.grade, kodeSupplierVarian: f.kodeSupplierVarian, statusEditGambar: f.statusEditGambar, statusUploadToko: f.statusUploadToko,
-      supplier: f.supplier, kategori: f.kategori, satuan: f.satuan || 'pcs', hargaModalLama: hargaModalFinal, hargaBaru: hargaBaruFinal, hargaJual: +f.hargaJual || 0,
+      supplier: f.supplier, kategori: f.kategori, subKategori: f.subKategori, satuan: f.satuan || 'pcs', hargaModalLama: hargaModalFinal, hargaBaru: hargaBaruFinal, hargaJual: +f.hargaJual || 0,
       diskonPersen: diskonP, hargaDiskon: hargaDiskonFinal,
       stok: oldItem?.stok ?? 0, minStok: +f.minStok || 0, aktif: f.aktif, perubahanHargaBeli: pct,
       videoKonten: !!f.videoKonten, gambarToko: f.gambarToko || '',
@@ -703,16 +754,19 @@ export function SkuTab() {
         statusUploadToko: String(row[5] ?? '').trim(),
         supplier: String(row[6] ?? '').trim(),
         kategori: String(row[7] ?? '').trim(),
-        satuan: String(row[8] ?? '').trim() || 'pcs',
-        hargaModalLama: +String(row[9] ?? '').replace(/[^0-9.-]/g, '') || 0,
-        hargaBaru: +String(row[10] ?? '').replace(/[^0-9.-]/g, '') || 0,
-        hargaJual: +String(row[11] ?? '').replace(/[^0-9.-]/g, '') || 0,
-        diskonPersen: +String(row[12] ?? '').replace(/[^0-9.-]/g, '') || 0,
-        hargaDiskon: +String(row[13] ?? '').replace(/[^0-9.-]/g, '') || 0,
-        stok: +String(row[14] ?? '').replace(/[^0-9.-]/g, '') || 0,
-        minStok: +String(row[15] ?? '').replace(/[^0-9.-]/g, '') || 0,
-        aktif: +String(row[16] ?? '1').replace(/[^0-9]/g, '') || 1,
-        perubahanHargaBeli: String(row[17] ?? '').trim(),
+        // Kolom Sub Kategori disisipkan setelah Kategori. File lama (tanpa kolom
+        // ini) tetap terbaca: kolomnya kosong dan sisa kolom bergeser 1.
+        subKategori: String(row[8] ?? '').trim(),
+        satuan: String(row[9] ?? '').trim() || 'pcs',
+        hargaModalLama: +String(row[10] ?? '').replace(/[^0-9.-]/g, '') || 0,
+        hargaBaru: +String(row[11] ?? '').replace(/[^0-9.-]/g, '') || 0,
+        hargaJual: +String(row[12] ?? '').replace(/[^0-9.-]/g, '') || 0,
+        diskonPersen: +String(row[13] ?? '').replace(/[^0-9.-]/g, '') || 0,
+        hargaDiskon: +String(row[14] ?? '').replace(/[^0-9.-]/g, '') || 0,
+        stok: +String(row[15] ?? '').replace(/[^0-9.-]/g, '') || 0,
+        minStok: +String(row[16] ?? '').replace(/[^0-9.-]/g, '') || 0,
+        aktif: +String(row[17] ?? '1').replace(/[^0-9]/g, '') || 1,
+        perubahanHargaBeli: String(row[18] ?? '').trim(),
         videoKonten: false,
         gambarToko: '',
         paketBesar: false,
@@ -998,7 +1052,33 @@ export function SkuTab() {
             </div>
             <p className="mt-1 text-xs text-slate-500">Tempel alamat file gambar, bukan link halaman produk. Jika diblokir, gunakan Upload Foto.</p>
           </div>
-          <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Kategori</span><input value={f.kategori} onChange={e => setF({ ...f, kategori: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
+          <PilihKategori
+            label="Kategori"
+            value={f.kategori}
+            opsi={opsiKategoriTersedia}
+            onChange={v => setF(prev => ({
+              ...prev,
+              kategori: v,
+              // Ganti kategori → sub kategori ikut dikosongkan agar tetap konsisten.
+              subKategori: (prev.kategori || '').trim().toLowerCase() === v.trim().toLowerCase() ? prev.subKategori : '',
+            }))}
+          />
+          <PilihKategori
+            label="Sub Kategori"
+            value={f.subKategori}
+            kategori={f.kategori}
+            opsi={opsiSubTersedia}
+            placeholder={f.kategori ? '— Pilih —' : '— Pilih kategori dulu —'}
+            onChange={v => setF(prev => {
+              const following = v ? kategoriDariSub(kategoriDaftar, v) : '';
+              return {
+                ...prev,
+                subKategori: v,
+                // Sub kategori yang dikenal otomatis mengisi kategorinya bila masih kosong.
+                kategori: prev.kategori || following,
+              };
+            })}
+          />
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Satuan</span><input value={f.satuan} onChange={e => setF({ ...f, satuan: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Supplier</span><input value={f.supplier} onChange={e => setF({ ...f, supplier: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
           <label className="flex flex-col gap-1"><span className="text-xs font-semibold text-slate-600">Kode Supplier Varian</span><input value={f.kodeSupplierVarian} onChange={e => setF({ ...f, kodeSupplierVarian: e.target.value })} className="rounded-xl border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" /></label>
@@ -1154,7 +1234,7 @@ export function SkuTab() {
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         {gambarMap[detailItem.sku] && <img src={gambarMap[detailItem.sku]} alt={`Foto ${detailItem.nama}`} className="mx-auto mb-3 max-h-40 w-full rounded-xl object-contain" />}
         <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-4">
-          {[['SKU', detailItem.sku], ['Nama', detailItem.nama], ['Grade', detailItem.grade], ['Kategori', detailItem.kategori], ['Satuan', detailItem.satuan], ['Supplier', detailItem.supplier || '-'], ['Kode Supplier Varian', detailItem.kodeSupplierVarian || '-'], ['Status Edit Gambar', detailItem.statusEditGambar || '-'], ['Harga Modal Lama', detailItem.hargaModalLama ? `Rp ${detailItem.hargaModalLama.toLocaleString('id-ID')}` : '⚠ Belum ada'], ['Harga Baru', `Rp ${detailItem.hargaBaru.toLocaleString('id-ID')}`], ['Harga Jual', `Rp ${detailItem.hargaJual.toLocaleString('id-ID')}`], ['Diskon', detailItem.diskonPersen ? `${detailItem.diskonPersen}%` : '-'], ['Harga Discount', detailItem.hargaDiskon > 0 ? `Rp ${detailItem.hargaDiskon.toLocaleString('id-ID')}` : '-'], ['Stok', String(detailItem.stok)], ['Min Stok', String(detailItem.minStok)], ['Aktif', detailItem.aktif === 1 ? '✅ Ya' : '❌ Tidak'], ['Perubahan Harga Beli', detailItem.perubahanHargaBeli || '-'], ['SKU Induk', detailItem.parentSku || (detailItem.sku.includes('+') ? `auto: ${detailItem.sku.split('+')[0]}` : '-')], ['Tipe Stok', detailItem.tipeStok === 'share' ? '🔗 Share' : 'Mandiri'], ['Varian (anak)', (() => { const r = relasiInduk.get(detailItem.sku); if (r?.status === 'varian') return `→ ${r.parent}`; const n = skus.filter(v => v.sku !== detailItem.sku && (v.tipeStok || 'mandiri') === 'share' && resolveSkuStok(v.sku, v.parentSku, v.tipeStok) === detailItem.sku).length; return n > 0 ? `${n} varian menginduk` : '-'; })()]].map(([label, val]) => (<div key={label} className="flex min-w-0 flex-col"><span className="text-xs text-slate-400">{label}</span><span className="truncate font-medium text-slate-800" title={val}>{val}</span></div>))}
+          {[['SKU', detailItem.sku], ['Nama', detailItem.nama], ['Grade', detailItem.grade], ['Kategori', detailItem.kategori], ['Sub Kategori', detailItem.subKategori || '-'], ['Satuan', detailItem.satuan], ['Supplier', detailItem.supplier || '-'], ['Kode Supplier Varian', detailItem.kodeSupplierVarian || '-'], ['Status Edit Gambar', detailItem.statusEditGambar || '-'], ['Harga Modal Lama', detailItem.hargaModalLama ? `Rp ${detailItem.hargaModalLama.toLocaleString('id-ID')}` : '⚠ Belum ada'], ['Harga Baru', `Rp ${detailItem.hargaBaru.toLocaleString('id-ID')}`], ['Harga Jual', `Rp ${detailItem.hargaJual.toLocaleString('id-ID')}`], ['Diskon', detailItem.diskonPersen ? `${detailItem.diskonPersen}%` : '-'], ['Harga Discount', detailItem.hargaDiskon > 0 ? `Rp ${detailItem.hargaDiskon.toLocaleString('id-ID')}` : '-'], ['Stok', String(detailItem.stok)], ['Min Stok', String(detailItem.minStok)], ['Aktif', detailItem.aktif === 1 ? '✅ Ya' : '❌ Tidak'], ['Perubahan Harga Beli', detailItem.perubahanHargaBeli || '-'], ['SKU Induk', detailItem.parentSku || (detailItem.sku.includes('+') ? `auto: ${detailItem.sku.split('+')[0]}` : '-')], ['Tipe Stok', detailItem.tipeStok === 'share' ? '🔗 Share' : 'Mandiri'], ['Varian (anak)', (() => { const r = relasiInduk.get(detailItem.sku); if (r?.status === 'varian') return `→ ${r.parent}`; const n = skus.filter(v => v.sku !== detailItem.sku && (v.tipeStok || 'mandiri') === 'share' && resolveSkuStok(v.sku, v.parentSku, v.tipeStok) === detailItem.sku).length; return n > 0 ? `${n} varian menginduk` : '-'; })()]].map(([label, val]) => (<div key={label} className="flex min-w-0 flex-col"><span className="text-xs text-slate-400">{label}</span><span className="truncate font-medium text-slate-800" title={val}>{val}</span></div>))}
         </div>
 
         {/* Komponen & bahan SKU produksi */}
@@ -1251,7 +1331,7 @@ export function SkuTab() {
             <th className="px-1.5 py-2 font-semibold w-[80px]">SKU</th>
             <th className="px-1.5 py-2 font-semibold w-[190px]">Nama</th>
             <th className="px-1.5 py-2 font-semibold w-[44px]">Gr.</th>
-            <th className="px-1.5 py-2 font-semibold w-[70px]">Kategori</th>
+            <th className="px-1.5 py-2 font-semibold w-[92px]">Kategori</th>
             <th className="px-1.5 py-2 font-semibold w-[70px]">Induk</th>
             <th className="px-1.5 py-2 font-semibold w-[80px]">Harga Baru</th>
             <th className="px-1.5 py-2 font-semibold w-[80px]">Harga Jual</th>
@@ -1282,7 +1362,7 @@ export function SkuTab() {
                   {item.skuProduksi && <BadgeProduksi hpp={item.hppProduksi} />}
                 </td>
                 <td className="px-1.5 py-1.5"><span className={`rounded-full px-1 py-0.5 text-[10px] font-semibold ${item.grade === 'A' ? 'bg-emerald-100 text-emerald-700' : item.grade === 'B' ? 'bg-amber-100 text-amber-700' : item.grade === 'C' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{item.grade || '-'}</span></td>
-                <td className="px-1.5 py-1.5 text-[10px] text-slate-600 truncate" title={item.kategori}>{item.kategori || '-'}</td>
+                <td className="px-1.5 py-1.5 text-[10px] text-slate-600 truncate" title={item.subKategori ? `${item.kategori || '-'} › ${item.subKategori}` : (item.kategori || '')}>{item.kategori || '-'}{item.subKategori ? <span className="text-slate-400"> › {item.subKategori}</span> : null}</td>
                 <td className="px-1.5 py-1.5">{(() => { const r = relasiInduk.get(item.sku); if (!r || r.status === 'mandiri') return <span className="text-slate-300">-</span>; if (r.status === 'varian') return <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700" title={`Menginduk ke SKU ${r.parent}`}>🔗 {r.parent}</span>; return <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700" title="SKU induk — punya varian yang berbagi stok">👑 Induk</span>; })()}</td>
                 <td className="px-1.5 py-1.5 text-[11px] whitespace-nowrap">{item.hargaBaru > 0 ? `Rp ${item.hargaBaru.toLocaleString('id-ID')}` : <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-600">⚠ 0</span>}</td>
                 <td className="px-1.5 py-1.5 text-[11px] font-semibold text-brand-700 whitespace-nowrap">Rp {item.hargaJual.toLocaleString('id-ID')}</td>

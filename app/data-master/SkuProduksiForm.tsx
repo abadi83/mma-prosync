@@ -4,7 +4,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { rupiah } from '@/app/lib/skuTokoListing';
 import { hitungHppProduksi, rekomendasiHargaProduksi } from '@/app/lib/skuProduksi';
 import { PilihBahanMaster } from './PilihBahanMaster';
+import { PilihKategori } from './PilihKategori';
 import { LabelSkuProduksi } from './SkuProduksiInfo';
+import { KATEGORI_CADANGAN, opsiKategori, opsiSubKategori, type KategoriPilihan } from '@/app/lib/kategoriSku';
 
 type Tipe = 'bahan_master' | 'bahan_manual' | 'jasa';
 
@@ -52,6 +54,9 @@ export function SkuProduksiForm({ tokoList, editId, dariExisting = false, onSele
   const [sku, setSku] = useState('');
   const [nama, setNama] = useState('');
   const [kategori, setKategori] = useState('');
+  const [subKategori, setSubKategori] = useState('');
+  /** Daftar kategori & sub kategori baku (dropdown). */
+  const [kategoriDaftar, setKategoriDaftar] = useState<KategoriPilihan[]>([]);
   const [satuan, setSatuan] = useState('pcs');
   const [baris, setBaris] = useState<Baris[]>([buatBaris('bahan_master'), buatBaris('jasa')]);
   const [skuList, setSkuList] = useState<SkuMaster[]>([]);
@@ -70,6 +75,21 @@ export function SkuProduksiForm({ tokoList, editId, dariExisting = false, onSele
       .then(r => (r.ok ? r.json() : []))
       .then(d => setSkuList(Array.isArray(d) ? d : []))
       .catch(() => setSkuList([]));
+  }, []);
+
+  // Daftar kategori & sub kategori baku (dropdown). Bila endpoint belum tersedia,
+  // pakai daftar cadangan supaya isian tetap bisa dipilih.
+  useEffect(() => {
+    let aktif = true;
+    fetch('/api/kategori-sub')
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: unknown) => {
+        if (!aktif) return;
+        const list = Array.isArray(d) ? (d as KategoriPilihan[]) : [];
+        setKategoriDaftar(list.length > 0 ? list : KATEGORI_CADANGAN);
+      })
+      .catch(() => { if (aktif) setKategoriDaftar(KATEGORI_CADANGAN); });
+    return () => { aktif = false; };
   }, []);
 
   // Mode EDIT: muat SKU + komponen yang sudah tersimpan
@@ -104,6 +124,7 @@ export function SkuProduksiForm({ tokoList, editId, dariExisting = false, onSele
         setSku(data.sku || '');
         setNama(data.nama || '');
         setKategori(data.kategori || '');
+        setSubKategori(data.subKategori || '');
         setSatuan(data.satuan || 'pcs');
         // Kosongkan bila harga jual 0/"" supaya tidak tampil "0" palsu.
         setHargaJual(Number(data.hargaJual) > 0 ? String(data.hargaJual) : '');
@@ -195,7 +216,7 @@ export function SkuProduksiForm({ tokoList, editId, dariExisting = false, onSele
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            sku: sku.trim(), nama: nama.trim(), kategori, satuan,
+            sku: sku.trim(), nama: nama.trim(), kategori, subKategori, satuan,
             grade: '', kodeSupplierVarian: '', statusEditGambar: '', statusUploadToko: '',
             supplier: '', hargaModalLama: 0, hargaBaru: 0, hargaJual: 0,
             diskonPersen: 0, hargaDiskon: 0, minStok: 0, aktif: 1,
@@ -213,7 +234,7 @@ export function SkuProduksiForm({ tokoList, editId, dariExisting = false, onSele
         const resSku = await fetch('/api/sku-master', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: skuId, sku: sku.trim(), nama: nama.trim(), kategori, satuan }),
+          body: JSON.stringify({ id: skuId, sku: sku.trim(), nama: nama.trim(), kategori, subKategori, satuan }),
         });
         if (!resSku.ok) {
           const e = await resSku.json().catch(() => ({}));
@@ -286,7 +307,7 @@ export function SkuProduksiForm({ tokoList, editId, dariExisting = false, onSele
         <div className="mt-4 flex gap-2">
           <button onClick={onSelesai} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Selesai</button>
           {!hasil.edit && (
-            <button onClick={() => { setHasil(null); setSku(''); setNama(''); setKategori(''); setCek(null); setBaris([buatBaris('bahan_master'), buatBaris('jasa')]); setHargaJual(''); }}
+            <button onClick={() => { setHasil(null); setSku(''); setNama(''); setKategori(''); setSubKategori(''); setCek(null); setBaris([buatBaris('bahan_master'), buatBaris('jasa')]); setHargaJual(''); }}
               className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-600">+ Tambah lagi</button>
           )}
         </div>
@@ -344,11 +365,22 @@ export function SkuProduksiForm({ tokoList, editId, dariExisting = false, onSele
             <input value={nama} onChange={e => setNama(e.target.value)} placeholder="cth: Lemari Portable Wastafel"
               className="rounded-xl border border-slate-200 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" />
           </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-600">Kategori</span>
-            <input value={kategori} onChange={e => setKategori(e.target.value)} placeholder="cth: Furnitur"
-              className="rounded-xl border border-slate-200 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none" />
-          </label>
+          <PilihKategori
+            label="Kategori"
+            value={kategori}
+            opsi={opsiKategori(kategoriDaftar)}
+            onChange={v => { setKategori(v); setSubKategori(''); }}
+            labelProps={{ className: 'flex flex-col gap-1' }}
+          />
+          <PilihKategori
+            label="Sub Kategori"
+            value={subKategori}
+            kategori={kategori}
+            opsi={opsiSubKategori(kategoriDaftar, kategori)}
+            placeholder={kategori ? '— Pilih —' : '— Pilih kategori dulu —'}
+            onChange={setSubKategori}
+            labelProps={{ className: 'flex flex-col gap-1' }}
+          />
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold text-slate-600">Satuan</span>
             <input value={satuan} onChange={e => setSatuan(e.target.value)}

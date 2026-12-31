@@ -4,6 +4,8 @@ export interface SkuItem {
   createdAt?: string;
   id: string; sku: string; nama: string; grade: string; kodeSupplierVarian: string;
   statusEditGambar: string; statusUploadToko: string; supplier: string; kategori: string;
+  /** Sub kategori (nama) — dipilih dari master kategori & sub kategori. */
+  subKategori?: string;
   satuan: string; hargaModalLama: number; hargaBaru: number; hargaJual: number;
   diskonPersen: number; hargaDiskon: number;
   stok: number; minStok: number; aktif: number; perubahanHargaBeli: string;
@@ -19,7 +21,7 @@ export interface SkuItem {
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
 
 const SELECT_SQL = `SELECT id, created_at, sku, nama, grade, kode_supplier_varian, status_edit_gambar, status_upload_toko,
-  supplier, kategori, satuan, harga_modal_lama, harga_beli_baru, harga_jual, diskon_persen, harga_diskon, stok, min_stok, aktif, perubahan_harga_beli,
+  supplier, kategori, sub_kategori, satuan, harga_modal_lama, harga_beli_baru, harga_jual, diskon_persen, harga_diskon, stok, min_stok, aktif, perubahan_harga_beli,
   video_konten, gambar_toko, paket_besar, COALESCE(parent_sku,'') AS parent_sku, tipe_stok,
   COALESCE(sku_produksi, FALSE) AS sku_produksi, COALESCE(hpp_produksi, 0) AS hpp_produksi
   FROM sku_master`;
@@ -29,7 +31,7 @@ function mapRow(row: any): SkuItem {
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined,
     id: row.id, sku: row.sku, nama: row.nama, grade: row.grade || '', kodeSupplierVarian: row.kode_supplier_varian || '',
     statusEditGambar: row.status_edit_gambar || '', statusUploadToko: row.status_upload_toko || '', supplier: row.supplier || '',
-    kategori: row.kategori || '', satuan: row.satuan || 'pcs', hargaModalLama: row.harga_modal_lama || 0,
+    kategori: row.kategori || '', subKategori: row.sub_kategori || '', satuan: row.satuan || 'pcs', hargaModalLama: row.harga_modal_lama || 0,
     hargaBaru: row.harga_beli_baru || 0, hargaJual: row.harga_jual || 0,
     diskonPersen: row.diskon_persen || 0, hargaDiskon: row.harga_diskon || 0,
     stok: row.stok || 0, minStok: row.min_stok || 0,
@@ -103,13 +105,17 @@ export async function createSku(
 
   const { rows } = await query(
     `INSERT INTO sku_master (toko_id, sku, nama, grade, kode_supplier_varian, status_edit_gambar, status_upload_toko,
-      supplier, kategori, satuan, harga_modal_lama, harga_beli_baru, harga_jual, diskon_persen, harga_diskon, stok, min_stok, aktif, perubahan_harga_beli,
+      supplier, kategori, sub_kategori, satuan, harga_modal_lama, harga_beli_baru, harga_jual, diskon_persen, harga_diskon, stok, min_stok, aktif, perubahan_harga_beli,
       video_konten, gambar_toko, paket_besar, parent_sku, tipe_stok)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
      ON CONFLICT (toko_id, sku) DO UPDATE SET
        nama=EXCLUDED.nama, grade=EXCLUDED.grade, kode_supplier_varian=EXCLUDED.kode_supplier_varian,
        status_edit_gambar=EXCLUDED.status_edit_gambar, status_upload_toko=EXCLUDED.status_upload_toko,
-       supplier=EXCLUDED.supplier, kategori=EXCLUDED.kategori, satuan=EXCLUDED.satuan,
+       supplier=EXCLUDED.supplier, kategori=EXCLUDED.kategori,
+       -- Sub kategori hanya ditimpa bila dikirim (impor lama tanpa kolom ini tidak menghapus isian lama).
+       sub_kategori=CASE WHEN EXCLUDED.sub_kategori = '' AND sku_master.sub_kategori IS NOT NULL
+                         THEN sku_master.sub_kategori ELSE EXCLUDED.sub_kategori END,
+       satuan=EXCLUDED.satuan,
        harga_modal_lama=EXCLUDED.harga_modal_lama, harga_beli_baru=EXCLUDED.harga_beli_baru,
        harga_jual=EXCLUDED.harga_jual, diskon_persen=EXCLUDED.diskon_persen, harga_diskon=EXCLUDED.harga_diskon,
        stok=EXCLUDED.stok, min_stok=EXCLUDED.min_stok,
@@ -118,7 +124,7 @@ export async function createSku(
        parent_sku=EXCLUDED.parent_sku, tipe_stok=EXCLUDED.tipe_stok, updated_at=NOW()
      RETURNING *`,
     [tokoId || DEFAULT_TOKO, data.sku, data.nama, data.grade, data.kodeSupplierVarian, data.statusEditGambar,
-     data.statusUploadToko, data.supplier, data.kategori, data.satuan || 'pcs', data.hargaModalLama || 0,
+     data.statusUploadToko, data.supplier, data.kategori, data.subKategori || '', data.satuan || 'pcs', data.hargaModalLama || 0,
      data.hargaBaru || 0, data.hargaJual || 0, data.diskonPersen || 0, data.hargaDiskon || 0,
      data.stok || 0, data.minStok || 0, data.aktif ?? 1, data.perubahanHargaBeli || '',
      data.videoKonten ? true : false, data.gambarToko || '', data.paketBesar ? true : false,
@@ -223,6 +229,7 @@ export async function updateSku(id: string, data: Partial<SkuItem>, tokoId?: str
   if (data.grade !== undefined) add('grade', data.grade); if (data.kodeSupplierVarian !== undefined) add('kode_supplier_varian', data.kodeSupplierVarian);
   if (data.statusEditGambar !== undefined) add('status_edit_gambar', data.statusEditGambar); if (data.statusUploadToko !== undefined) add('status_upload_toko', data.statusUploadToko);
   if (data.supplier !== undefined) add('supplier', data.supplier); if (data.kategori !== undefined) add('kategori', data.kategori);
+  if (data.subKategori !== undefined) add('sub_kategori', data.subKategori);
   if (data.satuan !== undefined) add('satuan', data.satuan); if (data.hargaModalLama !== undefined) add('harga_modal_lama', data.hargaModalLama);
   if (data.hargaBaru !== undefined) add('harga_beli_baru', data.hargaBaru); if (data.hargaJual !== undefined) add('harga_jual', data.hargaJual);
   if (data.diskonPersen !== undefined) add('diskon_persen', data.diskonPersen); if (data.hargaDiskon !== undefined) add('harga_diskon', data.hargaDiskon);
