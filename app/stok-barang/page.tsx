@@ -10,7 +10,6 @@ import { BarangKeluarForm, type BarangKeluarEntry } from '@/app/stok-barang/comp
 import { DenahRakTab } from '@/app/stok-barang/components/DenahRakTab';
 import { useSkus, type SkuItem } from '@/app/context/SkuContext';
 import { resolveSkuStok } from '@/app/lib/skuParent';
-import { recordActivity } from '@/app/lib/recordActivity';
 
 type Tab = 'opname' | 'masuk' | 'keluar' | 'cek-stok' | 'riwayat' | 'po-check' | 'denah';
 
@@ -81,13 +80,21 @@ const OPNAME_STORAGE = 'mma_opname_session';
 interface OpnameItem {
   id: string; nama: string; kategori: string; stok: number; stokMin: number;
   hargaJual: number; qtyFisik: number | null; selisih: number; keterangan: string;
+  /** Baseline stok sistem saat opname dimulai — tidak ikut bergeser setelah
+   *  simpan, supaya rekap selisih tetap terbaca (bug lama: selisih hilang). */
+  stokAwal: number;
+  /** Snapshot nilai selisih saat dikunci (fisik - stokAwal). */
+  selisihAwal: number;
   // 🔗 Relasi SKU induk: varian share stok tidak boleh diopname (read-only),
   //    menampilkan stok induknya. Hanya SKU induk yang bisa dihitung fisik.
   isVarian: boolean; parentSku: string;
 }
 
+/** Hasil satu sesi penutupan opname (dikembalikan server). */
+interface OpnameHasil { sku: string; nama: string; stokSistem: number; stokFisik: number; selisih: number; nilaiSelisih: number; ditemukan: boolean; berubah: boolean; }
+
 function StokOpname() {
-  const { skus, setSkus } = useSkus();
+  const { skus, setSkus, getSku } = useSkus();
 
   /* Petakan SkuItem dari context ke format opname */
   const cekStokFromSkus = useMemo(() => {
@@ -114,9 +121,17 @@ function StokOpname() {
     });
   }, [skus]);
 
+  /**
+   * Muat sesi opname dari localStorage.
+   * - `stokAwal` = baseline saat SKU pertama kali dihitung. Karena `stok` ikut
+   *   berubah setelah simpan, baseline SENGAJA tidak ditimpa selama sesi masih
+   *   berjalan — supaya kolom selisih tidak jadi 0 setelah stok diperbarui.
+   * - Item yang sudah `saved` dianggap selesai: baseline-nya dibekukan.
+   */
   /* Load opname session dari localStorage (biar gak hilang pas refresh) */
   const [items,setItems]=useState<OpnameItem[]>(() => {
-    if (typeof window === 'undefined') return cekStokFromSkus.map(p => ({...p,qtyFisik:null as number|null,selisih:0,keterangan:''}));
+    const blank = (): OpnameItem[] => cekStokFromSkus.map(p => ({...p,qtyFisik:null as number|null,selisih:0,keterangan:'',stokAwal:p.stok,selisihAwal:0}));
+    if (typeof window === 'undefined') return blank();
     try {
       const saved = localStorage.getItem(OPNAME_STORAGE);
       if (saved) {
@@ -125,22 +140,30 @@ function StokOpname() {
         const savedMap = new Map(parsed.map(p => [p.id, p]));
         return cekStokFromSkus.map(p => {
           const existing = savedMap.get(p.id);
-          return existing ? { ...p, qtyFisik: existing.qtyFisik, selisih: (existing.qtyFisik ?? p.stok) - p.stok, keterangan: existing.keterangan } : { ...p, qtyFisik: null, selisih: 0, keterangan: '' };
+          if (!existing) return { ...p, qtyFisik: null, selisih: 0, keterangan: '', stokAwal: p.stok, selisihAwal: 0 };
+          // Baseline lama (sebelum fitur ini) → pakai stok saat itu.
+          const stokAwal = typeof existing.stokAwal === 'number' ? existing.stokAwal : p.stok;
+          const qtyFisik = typeof existing.qtyFisik === 'number' ? existing.qtyFisik : null;
+          const selisih = qtyFisik !== null ? qtyFisik - stokAwal : 0;
+          return { ...p, qtyFisik, stokAwal, selisih, selisihAwal: selisih, keterangan: existing.keterangan || '' };
         });
       }
     } catch {}
-    return cekStokFromSkus.map(p => ({...p,qtyFisik:null as number|null,selisih:0,keterangan:''}));
+    return blank();
   });
 
-  /* Sinkronkan items jika skus berubah (data baru dari upload/master) */
+  /* Sinkronkan items jika skus berubah (data baru dari upload/master).
+     Baseline (stokAwal) TIDAK ditimpa → rekap selisih tetap utuh walau stok
+     sistem sudah diperbarui setelah simpan. */
   useEffect(() => {
     setItems(prev => {
       const prevMap = new Map(prev.map(p => [p.id, p]));
       return cekStokFromSkus.map(p => {
         const existing = prevMap.get(p.id);
-        return existing
-          ? { ...p, qtyFisik: existing.qtyFisik, selisih: (existing.qtyFisik ?? p.stok) - p.stok, keterangan: existing.keterangan }
-          : { ...p, qtyFisik: null, selisih: 0, keterangan: '' };
+        if (!existing) return { ...p, qtyFisik: null, selisih: 0, keterangan: '', stokAwal: p.stok, selisihAwal: 0 };
+        const stokAwal = typeof existing.stokAwal === 'number' ? existing.stokAwal : p.stok;
+        const selisih = existing.qtyFisik !== null ? existing.qtyFisik - stokAwal : 0;
+        return { ...p, qtyFisik: existing.qtyFisik, stokAwal, selisih, selisihAwal: existing.selisihAwal ?? selisih, keterangan: existing.keterangan };
       });
     });
   }, [cekStokFromSkus]);
@@ -164,16 +187,20 @@ function StokOpname() {
   }, [saved]);
   const [scanResult,setScanResult]=useState<string|null>(null);
   const [scanError,setScanError]=useState('');
+  const [scanSuccess,setScanSuccess]=useState('');
+  /** SKU yang sedang disimpan ke server (spinner per baris). */
+  const [saving,setSaving]=useState<string[]>([]);
+  /** Proses "Selesaikan Opname" sedang berjalan. */
+  const [committing,setCommitting]=useState(false);
+  /** Info sesi opname terakhir yang berhasil dikomit. */
+  const [lastCommit,setLastCommit]=useState<{sesiId:string;berubah:number}|null>(null);
   const inputRefs=useRef<Map<string,HTMLInputElement>>(new Map());
 
   /* ── Panel koreksi: tampil setelah scan / pilih manual ── */
   const [koreksi,setKoreksi]=useState<{sku:string; nama:string; qty:number}|null>(null);
   const [qtyKoreksi,setQtyKoreksi]=useState('');
 
-  /* ── Hardware scanner (keyboard wedge) ── */
-  const [hwBuffer,setHwBuffer]=useState('');
-  const hwTimerRef=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const hwLastRef=useRef(0);
+  /* ── Hardware scanner (keyboard wedge) — buffer & timer ada di ref ── */
 
   /* ── Input manual: search + pilih SKU ── */
   const [manualSearch, setManualSearch] = useState('');
@@ -246,20 +273,103 @@ function StokOpname() {
     setItems(prev=>prev.map(p=>{
       if(p.id!==id)return p;
       const fisik=val===''?null:+val;
-      return {...p,qtyFisik:fisik,selisih:(fisik??p.stok)-p.stok};
+      // Konversi ke angka selalu (format Indonesia boleh pakai koma)
+      const num = fisik===null||Number.isNaN(fisik) ? null : Math.max(0, Math.trunc(fisik));
+      return {...p,qtyFisik:num,selisih:(num??p.stokAwal)-p.stokAwal};
     }));
   };
 
-  const handleSimpan=(id:string)=>{
-    const item=items.find(p=>p.id===id);if(!item||item.qtyFisik===null)return;
-    // Varian share stok tidak boleh diopname (read-only) — hanya induk yang dihitung fisik.
-    if (item.isVarian) return;
-    setSaved(prev=>[...prev,id]);
+  /* ── Simpan satu SKU: POST /api/stok-opname (transaksi, diverifikasi) ──
+     Versi lama memakai setSkus (upsert SELURUH katalog) dan langsung menandai
+     "✅ Simpan" walau SKU tidak ada di master / request gagal. */
+  const handleSimpan=async(id:string)=>{
+    const item=items.find(p=>p.id===id);
+    if(!item||item.qtyFisik===null||item.isVarian)return;
+    setSaving(prev=>[...prev,id]);
+    setScanError('');
+    try {
+      const res = await fetch('/api/stok-opname', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ items:[{ sku:item.id, stokFisik:item.qtyFisik, keterangan:item.keterangan }], keterangan:'Opname per SKU' }),
+      });
+      const json = await res.json().catch(()=>({}));
+      if(!res.ok) throw new Error(json?.error || 'Gagal menyimpan opname');
+      const hasil: OpnameHasil[] = json.hasil || [];
+      const satu = hasil.find(h=>h.sku===item.id);
+      if(!satu || !satu.ditemukan){
+        setScanError(`SKU "${item.id}" tidak ditemukan di Master SKU — stok tidak diubah. Periksa kode SKU / data master.`);
+        return;
+      }
+      // Stok master diperbarui server → sinkronkan state lokal tanpa menulis ulang katalog
+      setSkus(prev => prev.map(s => s.sku===item.id ? { ...s, stok: satu.stokFisik } : s));
+      setItems(prev => prev.map(p => p.id===item.id ? { ...p, stok: satu.stokFisik, selisih: satu.selisih, selisihAwal: satu.selisih } : p));
+      setSaved(prev=>prev.includes(id)?prev:[...prev,id]);
+      setLastCommit({ sesiId: json.sesiId || '', berubah: satu.berubah ? 1 : 0 });
+    } catch(err:any){
+      setScanError(`Gagal menyimpan ${item.id}: ${err?.message || 'kesalahan jaringan'}. Coba lagi.`);
+    } finally {
+      setSaving(prev=>prev.filter(x=>x!==id));
+    }
+  };
 
-    // Resolve ke SKU induk (jaga-jaga) lalu update stok di Master Data sesuai hasil opname fisik
-    const targetSku = resolveSkuStok(item.id, undefined, 'mandiri'); // induk/mandiri → dirinya sendiri
-    setSkus(prev => prev.map(s => s.sku === targetSku ? { ...s, stok: item.qtyFisik! } : s));
-    recordActivity([{ modul: 'stok', aksi: 'opname', refLabel: `${item.id} ${item.nama}`, detail: { sistem: item.stok, fisik: item.qtyFisik, selisih: (item.qtyFisik ?? item.stok) - item.stok, targetSku } }]);
+  /* ── Selesaikan opname: kirim SEMUA baris terhitung dalam satu transaksi ── */
+  const selesaiRef = useRef(false);
+  const handleSelesaikanOpname = async () => {
+    const terisi = items.filter(i => !i.isVarian && i.qtyFisik !== null);
+    if (terisi.length === 0) { setScanError('Belum ada SKU yang dihitung. Isi stok fisik dulu.'); return; }
+    if (selesaiRef.current) return;
+    selesaiRef.current = true;
+    setCommitting(true);
+    setScanError('');
+    try {
+      const res = await fetch('/api/stok-opname', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          items: terisi.map(i => ({ sku:i.id, stokFisik:i.qtyFisik, keterangan:i.keterangan })),
+          keterangan: `Opname ${terisi.length} SKU`,
+        }),
+      });
+      const json = await res.json().catch(()=>({}));
+      if(!res.ok) throw new Error(json?.error || 'Gagal menyelesaikan opname');
+      const hasil: OpnameHasil[] = json.hasil || [];
+      const map = new Map(hasil.map(h=>[h.sku,h]));
+      // Sinkronkan stok & baseline hasil verifikasi server
+      setSkus(prev => prev.map(s => map.has(s.sku) ? { ...s, stok: map.get(s.sku)!.stokFisik } : s));
+      setItems(prev => prev.map(p => {
+        const h = map.get(p.id);
+        return h && h.ditemukan ? { ...p, stok:h.stokFisik, selisih:h.selisih, selisihAwal:h.selisih } : p;
+      }));
+      const sukses = hasil.filter(h=>h.ditemukan).map(h=>h.sku);
+      setSaved(prev => Array.from(new Set([...prev, ...sukses])));
+      const gagal = hasil.filter(h=>!h.ditemukan).map(h=>h.sku);
+      setLastCommit({
+        sesiId: json.sesiId || '',
+        berubah: hasil.filter(h=>h.ditemukan && h.berubah).length,
+      });
+      if (gagal.length > 0) {
+        setScanError(`${gagal.length} SKU tidak ditemukan di Master SKU dan tidak diubah: ${gagal.slice(0,5).join(', ')}${gagal.length>5?'…':''}`);
+      } else {
+        setScanSuccess(`✅ Opname selesai — ${json.totalSku} SKU tersimpan (${json.totalSelisih > 0 ? '+' : ''}${json.totalSelisih} selisih, nilai Rp ${Number(json.nilaiSelisih||0).toLocaleString('id-ID')}). Data sudah masuk tab Stok di Laporan.`);
+      }
+      window.dispatchEvent(new Event('refresh-laporan'));
+    } catch(err:any){
+      setScanError(`Gagal menyelesaikan opname: ${err?.message || 'kesalahan jaringan'}. Stok tidak diubah sama sekali (transaksi dibatalkan).`);
+    } finally {
+      setCommitting(false);
+      selesaiRef.current = false;
+    }
+  };
+
+  /* ── Reset sesi opname (mulai hitung baru) ── */
+  const handleResetSesi = () => {
+    if (typeof window !== 'undefined' && !window.confirm('Reset sesi opname? Semua angka fisik yang belum disimpan akan hilang. Stok master tidak berubah.')) return;
+    const blank = cekStokFromSkus.map(p => ({...p,qtyFisik:null as number|null,selisih:0,keterangan:'',stokAwal:p.stok,selisihAwal:0}));
+    setItems(blank);
+    setSaved([]);
+    setScanError(''); setScanSuccess(''); setLastCommit(null);
+    setPage(1);
   };
 
   /* ── Temukan SKU & buka panel koreksi ── */
@@ -285,7 +395,7 @@ function StokOpname() {
   };
 
   /* ── Pilih dari dropdown manual ── */
-  const onManualSelect = (item: typeof items[0]) => {
+  const onManualSelect = (item: OpnameItem) => {
     if (item.isVarian) {
       setScanError(`"${item.id}" adalah varian — stok mengikuti SKU induk ${item.parentSku}. Opname dilakukan pada SKU induk.`);
       setManualSearch(''); setShowDropdown(false);
@@ -304,60 +414,85 @@ function StokOpname() {
     }, 300);
   };
 
-  /* ── Input manual langsung (tanpa panel koreksi) ── */
+  /**
+   * Input manual cepat: SKU harus EXACT match.
+   * Versi lama mengambil `nama.includes(...)` pertama → bisa mengisi barang yang
+   * salah (mis. "kaos" masuk ke "Kaos Kaki"). Sekarang kalau tidak exact, kita
+   * minta user memilih dari dropdown — tidak menebak.
+   */
   const onManualQuickInput = () => {
-    if (!manualSearch.trim() || manualQty === '') return;
-    const qty = +manualQty || 0;
-    // Cari item yang cocok (prioritas: SKU exact match)
-    let found = items.find(i => i.id.toLowerCase() === manualSearch.trim().toLowerCase());
-    if (!found) found = items.find(i => i.nama.toLowerCase().includes(manualSearch.trim().toLowerCase()));
-    if (found) {
-      if (found.isVarian) {
-        setScanError(`"${found.id}" adalah varian — stok mengikuti SKU induk ${found.parentSku}. Opname dilakukan pada SKU induk.`);
-        setManualSearch(''); setManualQty(''); setShowDropdown(false);
-        return;
-      }
-      setItems(prev => prev.map(p => p.id === found!.id ? { ...p, qtyFisik: qty, selisih: qty - p.stok } : p));
+    const q = manualSearch.trim();
+    if (!q || manualQty === '') return;
+    const qty = Math.max(0, Math.trunc(+manualQty || 0));
+    const exact = items.find(i => i.id.toLowerCase() === q.toLowerCase());
+    if (!exact) {
+      setScanError(`SKU "${q}" tidak cocok persis. Pilih produk dari daftar dropdown supaya tidak salah barang.`);
+      setShowDropdown(true);
+      return;
     }
+    if (exact.isVarian) {
+      setScanError(`"${exact.id}" adalah varian — stok mengikuti SKU induk ${exact.parentSku}. Opname dilakukan pada SKU induk.`);
+      setManualSearch(''); setManualQty(''); setShowDropdown(false);
+      return;
+    }
+    setItems(prev => prev.map(p => p.id === exact.id ? { ...p, qtyFisik: qty, selisih: qty - p.stokAwal } : p));
+    setScanError('');
     setManualSearch('');
     setManualQty('');
     setShowDropdown(false);
+    goToItem(exact.id);
   };
 
   /* ── Konfirmasi koreksi ── */
   const confirmKoreksi=()=>{
     if(!koreksi)return;
-    const qty=+qtyKoreksi||0;
-    setItems(prev=>prev.map(p=>p.id===koreksi.sku?{...p,qtyFisik:qty,selisih:qty-p.stok}:p));
+    const qty=Math.max(0, Math.trunc(+qtyKoreksi||0));
+    setItems(prev=>prev.map(p=>p.id===koreksi.sku?{...p,qtyFisik:qty,selisih:qty-p.stokAwal}:p));
     setKoreksi(null);setQtyKoreksi('');setScanResult(null);
   };
 
-  /* ══════ Hardware Scanner (keyboard wedge) ══════ */
+  /* ══════ Hardware Scanner (keyboard wedge) ══════
+     Buffer disimpan di ref (bukan state) supaya karakter terakhir tidak hilang:
+     versi lama membaca `hwBuffer` dari state tepat saat Enter — setState terakhir
+     belum ter-flush sehingga SKU bisa terbaca kurang 1 karakter. Jeda antar
+     karakter juga dilonggarkan (150ms) untuk scanner Bluetooth yang lambat. */
+  const hwBufferRef = useRef('');
+  const hwTimerRef = useRef<ReturnType<typeof setTimeout>|null>(null);
+  const hwLastRef = useRef(0);
+  const [hwActive,setHwActive] = useState(false);
   useEffect(()=>{
+    const reset = () => { hwBufferRef.current=''; setHwActive(false); };
     const onKeyDown=(e:KeyboardEvent)=>{
       const tag=(e.target as HTMLElement)?.tagName;
       if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
       const now=Date.now();
-      if(now-hwLastRef.current>100){setHwBuffer('');if(hwTimerRef.current)clearTimeout(hwTimerRef.current);}
+      if(now-hwLastRef.current>150){ hwBufferRef.current=''; if(hwTimerRef.current)clearTimeout(hwTimerRef.current); }
       hwLastRef.current=now;
       if(e.key==='Enter'){
-        const scanned=hwBuffer.trim();
-        setHwBuffer('');
-        if(scanned){setScanResult(scanned);onSkuScanned(scanned);}
+        const scanned=hwBufferRef.current.trim();
+        reset();
+        if(scanned){ setScanResult(scanned); onSkuScanned(scanned); }
         e.preventDefault();
       }else if(e.key.length===1){
-        setHwBuffer(p=>p+e.key);
+        hwBufferRef.current += e.key;
+        setHwActive(true);
         if(hwTimerRef.current)clearTimeout(hwTimerRef.current);
-        hwTimerRef.current=setTimeout(()=>{setHwBuffer('');},80);
+        hwTimerRef.current=setTimeout(reset,400);
       }
     };
     window.addEventListener('keydown',onKeyDown);
-    return ()=>window.removeEventListener('keydown',onKeyDown);
+    return ()=>{ window.removeEventListener('keydown',onKeyDown); if(hwTimerRef.current)clearTimeout(hwTimerRef.current); };
   },[items]);
 
   /* ══════ Render ══════ */
   const totalSelisih=items.reduce((s,i)=>s+(i.qtyFisik!==null?i.selisih:0),0);
   const sudahDihitung=items.filter(i=>i.qtyFisik!==null).length;
+  const belumDisimpan=items.filter(i=>!i.isVarian && i.qtyFisik!==null && !saved.includes(i.id)).length;
+  const totalNilaiSelisih=items.reduce((s,i)=>{
+    if(i.qtyFisik===null) return s;
+    const hpp=getSku(i.id)?.hargaBaru ?? 0;
+    return s + i.selisih * hpp;
+  },0);
 
   return (
     <div>
@@ -371,14 +506,11 @@ function StokOpname() {
         </div>
         <div className="flex gap-2">
           <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-500">
-            <span>🖨️</span><span>Scanner siap</span><span className={`ml-1 h-2 w-2 rounded-full ${hwBuffer?'bg-emerald-400 animate-pulse':'bg-slate-300'}`} />
+            <span>🖨️</span><span>Scanner siap</span><span className={`ml-1 h-2 w-2 rounded-full ${hwActive?'bg-emerald-400 animate-pulse':'bg-slate-300'}`} />
           </div>
-          <InventoryScanner onScan={code => { setScanResult(code); onSkuScanned(code); }} />
+          <InventoryScanner onScan={code => { setScanSuccess(''); setScanResult(code); onSkuScanned(code); }} />
         </div>
       </div>
-
-      {/* Hardware scanner input (tersembunyi) */}
-      <input type="text" value={hwBuffer} onChange={()=>{}} className="absolute -left-[9999px]" aria-hidden="true" tabIndex={-1} />
 
       {/* Info akses kamera di HP */}
       <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
@@ -475,13 +607,42 @@ function StokOpname() {
       {scanError&&(
         <div className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600">{scanError}</div>
       )}
+      {scanSuccess&&(
+        <div className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{scanSuccess}</div>
+      )}
+
+      {/* ── Aksi sesi: selesaikan semua sekaligus / mulai baru ── */}
+      <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+        <p className="mr-auto text-xs text-slate-500">
+          {belumDisimpan > 0
+            ? <>⚠️ <strong>{belumDisimpan}</strong> SKU sudah dihitung tapi belum disimpan. Klik <strong>Selesaikan Opname</strong> untuk menyimpan semua sekaligus.</>
+            : <>Semua hasil hitung sudah tersimpan. Tekan <strong>Reset Sesi</strong> bila mau mulai hitung periode berikutnya.</>}
+          {lastCommit && <span className="ml-1 text-emerald-600">Sesi {lastCommit.sesiId ? `#${lastCommit.sesiId.slice(0,8)}` : ''} tercatat • {lastCommit.berubah} stok berubah.</span>}
+        </p>
+        <button
+          onClick={handleResetSesi}
+          disabled={committing}
+          className="rounded-xl bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-200 disabled:opacity-50"
+        >↺ Reset Sesi</button>
+        <button
+          onClick={handleSelesaikanOpname}
+          disabled={committing || sudahDihitung === 0}
+          className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed"
+        >{committing ? 'Menyimpan…' : `✅ Selesaikan Opname (${sudahDihitung} SKU)`}</button>
+      </div>
 
       {/* Ringkasan */}
       <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4">
         <div className="rounded-xl bg-brand-50 p-3 text-center"><p className="text-2xl font-bold text-brand-700">{items.length}</p><p className="text-xs text-brand-500">Total SKU</p></div>
         <div className="rounded-xl bg-amber-50 p-3 text-center"><p className="text-2xl font-bold text-amber-600">{sudahDihitung}</p><p className="text-xs text-amber-500">Sudah Dihitung</p></div>
         <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-2xl font-bold text-slate-600">{items.length - sudahDihitung}</p><p className="text-xs text-slate-400">Belum</p></div>
-        <div className={`rounded-xl p-3 text-center ${totalSelisih===0?'bg-emerald-50':totalSelisih>0?'bg-blue-50':'bg-red-50'}`}><p className={`text-2xl font-bold ${totalSelisih===0?'text-emerald-600':totalSelisih>0?'text-blue-600':'text-red-600'}`}>{totalSelisih>0?'+':''}{totalSelisih}</p><p className="text-xs text-slate-500">Total Selisih</p></div>
+        <div className={`rounded-xl p-3 text-center ${totalSelisih===0?'bg-emerald-50':totalSelisih>0?'bg-blue-50':'bg-red-50'}`}>
+          <p className={`text-2xl font-bold ${totalSelisih===0?'text-emerald-600':totalSelisih>0?'text-blue-600':'text-red-600'}`}>{totalSelisih>0?'+':''}{totalSelisih}</p>
+          <p className="text-xs text-slate-500">Total Selisih</p>
+          <p className={`text-[10px] font-semibold ${totalNilaiSelisih < 0 ? 'text-red-500' : 'text-slate-400'}`}>
+            {totalNilaiSelisih !== 0 ? `${totalNilaiSelisih > 0 ? '+' : '−'} Rp ${Math.abs(totalNilaiSelisih).toLocaleString('id-ID')}` : '—'}
+          </p>
+        </div>
       </div>
 
       {/* Progress bar */}
@@ -539,10 +700,14 @@ function StokOpname() {
                   <td className="px-3 py-3 text-xs text-slate-500 hidden sm:table-cell">
                     {item.kategori ? <span className="rounded-full bg-slate-100 px-2 py-0.5">{item.kategori}</span> : <span className="text-slate-300">-</span>}
                   </td>
-                  {/* Stok Sistem */}
+                  {/* Stok Sistem (baseline saat opname dimulai) */}
                   <td className="px-3 py-3 text-center font-semibold text-slate-700">
-                    {item.stok}
+                    {item.stokAwal}
                     {isReadOnly && <div className="text-[10px] font-normal text-indigo-500">dari induk</div>}
+                    {item.qtyFisik !== null && !isSaved && item.stokAwal !== item.stok && (
+                      <div className="text-[10px] font-normal text-slate-400">kini {item.stok}</div>
+                    )}
+                    {isSaved && <div className="text-[10px] font-normal text-emerald-500">tersimpan</div>}
                   </td>
                   {/* Stok Fisik */}
                   <td className="px-3 py-3 text-center">
@@ -568,9 +733,13 @@ function StokOpname() {
                     {isReadOnly ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-500" title={`Stok otomatis dari SKU induk ${item.parentSku}`}>🔒 Ikut induk</span>
                     ) : isSaved ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">✅ Simpan</span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">✅ Tersimpan</span>
                     ) : isCounted ? (
-                      <button onClick={() => handleSimpan(item.id)} className="rounded-lg bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-700 transition">Simpan</button>
+                      <button
+                        onClick={() => handleSimpan(item.id)}
+                        disabled={saving.includes(item.id)}
+                        className="rounded-lg bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-700 transition disabled:bg-slate-300 disabled:cursor-wait"
+                      >{saving.includes(item.id) ? 'Menyimpan…' : 'Simpan'}</button>
                     ) : (
                       <span className="text-xs text-slate-400">-</span>
                     )}
@@ -953,8 +1122,12 @@ function RiwayatMutasi() {
         <InventoryScanner onScan={code => {
           const item = findScannedCode(skus, code, s => s.sku);
           if (!item) return 'Kode tidak cocok dengan satu SKU terdaftar.';
-          if (!findScannedCode(skus, item.nama, s => s.nama)) return 'Riwayat disimpan berdasarkan nama produk, dan nama SKU ini tidak unik.';
+          // Riwayat mutasi menyimpan NAMA produk (tabel mutasi_stok → produk),
+          // jadi pencarian memakai nama. Kalau nama tidak unik, hasil bisa
+          // bercampur → beri tahu petugas, bukan diam-diam menyaring.
           setScannedProduct(item.nama); setSearchProduk(item.nama); setFilterTipe('semua');
+          const kembar = skus.filter(s => s.nama.trim().toLowerCase() === item.nama.trim().toLowerCase()).length;
+          if (kembar > 1) return `⚠️ ${kembar} SKU memakai nama "${item.nama}" — riwayat bisa bercampur. Gunakan filter manual.`;
         }} />
         {(['semua', 'masuk', 'keluar'] as const).map((t) => (
           <button

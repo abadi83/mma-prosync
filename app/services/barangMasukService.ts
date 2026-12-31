@@ -4,6 +4,8 @@ import { todayLocal } from '@/app/lib/dateLocal';
 export interface BarangMasukItem {
   id: string;
   produk: string;
+  /** Kode SKU dari Master SKU (opsional — data lama bisa kosong). */
+  sku?: string;
   jumlah: number;
   supplier: string;
   tanggal: string;
@@ -15,14 +17,29 @@ const DEFAULT_TOKO = 'a0a0a0a0-0000-0000-0000-000000000001';
 
 export async function getBarangMasuk(tokoId?: string): Promise<BarangMasukItem[]> {
   const { rows } = await query(
-    `SELECT ms.id, p.nama AS produk, ms.jumlah, COALESCE(ms.keterangan, '') AS supplier,
+    // sku diambil via produk.sku (bila ada) supaya Barang Masuk bisa dirujuk
+    // per SKU, bukan hanya nama yang bisa kembar.
+    `SELECT ms.id, p.nama AS produk, COALESCE(p.sku, '') AS sku, ms.jumlah,
+            COALESCE(ms.keterangan, '') AS supplier,
             to_char(ms.tanggal, 'YYYY-MM-DD') AS tanggal, COALESCE(ms.no_po, '') AS "noPO"
      FROM mutasi_stok ms
      JOIN produk p ON ms.produk_id = p.id
      WHERE ms.toko_id = $1 AND ms.tipe = 'masuk'
      ORDER BY ms.tanggal DESC`,
     [tokoId || DEFAULT_TOKO]
-  );
+  ).catch(async () => {
+    // Kolom produk.sku belum ada (migrasi belum jalan) → tetap tampilkan data lama
+    return query(
+      `SELECT ms.id, p.nama AS produk, '' AS sku, ms.jumlah,
+              COALESCE(ms.keterangan, '') AS supplier,
+              to_char(ms.tanggal, 'YYYY-MM-DD') AS tanggal, COALESCE(ms.no_po, '') AS "noPO"
+       FROM mutasi_stok ms
+       JOIN produk p ON ms.produk_id = p.id
+       WHERE ms.toko_id = $1 AND ms.tipe = 'masuk'
+       ORDER BY ms.tanggal DESC`,
+      [tokoId || DEFAULT_TOKO]
+    );
+  });
   return rows.map((r: any) => ({ ...r, jumlah: Number(r.jumlah) }));
 }
 

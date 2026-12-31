@@ -161,6 +161,42 @@ export async function createSku(
   return mapRow(rows[0]);
 }
 
+/**
+ * Update stok satu SKU secara atomik.
+ * - `{ stok }`   → nilai mutlak
+ * - `{ delta }`  → stok = stok + delta (dihitung DB, aman dari lost update)
+ * `key` boleh berupa kode SKU atau UUID (id).
+ * Mengembalikan null bila SKU tidak ada di toko tersebut.
+ */
+export async function updateStokSku(
+  key: string,
+  change: { stok?: number; delta?: number },
+  tokoId?: string,
+): Promise<{ id: string; sku: string; stok: number } | null> {
+  const owner = tokoId || DEFAULT_TOKO;
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key);
+  const where = isUuid ? 'toko_id = $1 AND id = $2' : 'toko_id = $1 AND sku = $2';
+
+  let rows: any[] = [];
+  if (change.stok !== undefined) {
+    const res = await query(
+      `UPDATE sku_master SET stok = $3, updated_at = NOW()
+        WHERE ${where} RETURNING id, sku, stok`,
+      [owner, key, Math.max(0, Math.trunc(Number(change.stok) || 0))],
+    );
+    rows = res.rows;
+  } else if (change.delta !== undefined) {
+    const res = await query(
+      `UPDATE sku_master SET stok = GREATEST(0, stok + $3::int), updated_at = NOW()
+        WHERE ${where} RETURNING id, sku, stok`,
+      [owner, key, Math.trunc(Number(change.delta) || 0)],
+    );
+    rows = res.rows;
+  }
+  if (!rows[0]) return null;
+  return { id: rows[0].id, sku: rows[0].sku, stok: Number(rows[0].stok || 0) };
+}
+
 export async function updateSku(id: string, data: Partial<SkuItem>, tokoId?: string): Promise<SkuItem | null> {
   const owner = tokoId || DEFAULT_TOKO;
   const existing = await queryRow('SELECT * FROM sku_master WHERE id = $1 AND toko_id = $2', [id, owner]);

@@ -33,4 +33,32 @@ describe('LaporanStokReport', () => {
     expect(screen.getByText('Kopi')).toBeInTheDocument();
     expect(screen.queryByText('Gula')).not.toBeInTheDocument();
   });
+
+  it('menampilkan peringatan bila belum pernah ada stok opname', () => {
+    render(<LaporanStokReport data={mockData} periode="Bulan Ini" />);
+    expect(screen.getByText(/Belum pernah ada stok opname/i)).toBeInTheDocument();
+  });
+
+  it('menampilkan tanggal opname terakhir dan nilai selisihnya', () => {
+    render(
+      <LaporanStokReport
+        data={{ ...mockData, opnameTerakhir: '2026-12-31', nilaiSelisihOpnameTerakhir: -25000 }}
+        periode="Bulan Ini"
+      />,
+    );
+    expect(screen.getByText('2026-12-31')).toBeInTheDocument();
+    expect(screen.queryByText(/Belum pernah ada stok opname/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/25\.000/)).toBeInTheDocument();
+  });
+
+  it('menampilkan jumlah stok menipis dari data', () => {
+    render(
+      <LaporanStokReport
+        data={{ ...mockData, totalStokMenipis: 2 }}
+        periode="Bulan Ini"
+      />,
+    );
+    expect(screen.getByText('Stok Menipis')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
+  });
 });

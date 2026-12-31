@@ -4,7 +4,7 @@ import { todayLocal } from '@/app/lib/dateLocal';
 import React, { useState, useMemo, useEffect } from 'react';
 import { ArusKasReport } from '@/app/laporan/components/ArusKasReport';
 import { LabaRugiReport } from '@/app/laporan/components/LabaRugiReport';
-import { LaporanStokReport } from '@/app/laporan/components/LaporanStokReport';
+import { LaporanStokReport, type LaporanStokData } from '@/app/laporan/components/LaporanStokReport';
 import { useAgregasi } from '@/app/context/AgregasiContext';
 import { ExportButton } from '@/app/components/ExportButton';
 import { fetchMpSummary } from '@/app/lib/marketplaceOrdersClient';
@@ -585,29 +585,82 @@ function ArusKas({ periode, customStart, customEnd, mpOrders }: { periode: Perio
   return <ArusKasReport data={data} periode={PERIODE_LABELS[periode]} />;
 }
 
+/**
+ * Laporan Stok — sumber data: GET /api/laporan-stok (PostgreSQL sku_master).
+ *
+ * Versi lama membaca `useSkuDataCache()` (localStorage/IndexedDB `mma_sku_data`)
+ * — cache yang sudah tidak ditulis lagi oleh modul mana pun, sehingga tab ini
+ * menampilkan data basi dan TIDAK pernah mengikuti hasil Stok Opname.
+ */
 function LaporanStok({ periode }: { periode: Periode }) {
   const [mounted, setMounted] = useState(false);
-  const skuCache = useSkuDataCache();
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [data, setData] = useState<LaporanStokData>({
+    totalItem: 0, totalNilai: 0, totalStokMenipis: 0,
+    opnameTerakhir: null, nilaiSelisihOpnameTerakhir: 0, items: [],
+  });
+
   useEffect(() => { setMounted(true); }, []);
-  const data = useMemo(() => {
-    if (!mounted) return { totalItem: 0, totalNilai: 0, items: [] };
-    try {
-      const skus = skuCache;
-      const items = skus
-        .filter((s: any) => s.aktif === 1)
-        .map((s: any) => ({
-          nama: s.nama || '',
-          stok: s.stok || 0,
-          nilai: (s.stok || 0) * (s.hargaBaru || 0),
-          kategori: s.kategori || '',
-        }));
-      return {
-        totalItem: items.length,
-        totalNilai: items.reduce((s: number, i: any) => s + i.nilai, 0),
-        items,
-      };
-    } catch { return { totalItem: 0, totalNilai: 0, items: [] }; }
-  }, [mounted, skuCache]);
+
+  // Auto-refresh: setelah opname disimpan (event refresh-laporan) atau tab lain menyimpan stok
+  useEffect(() => {
+    const reload = () => setReloadKey(k => k + 1);
+    window.addEventListener('refresh-laporan', reload);
+    window.addEventListener('storage', reload);
+    return () => {
+      window.removeEventListener('refresh-laporan', reload);
+      window.removeEventListener('storage', reload);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    let active = true;
+    setLoading(true);
+    (async () => {
+      try {
+        const res = await fetch(`/api/laporan-stok?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error('Gagal memuat laporan stok');
+        const json = await res.json();
+        if (!active) return;
+        setData({
+          totalItem: Number(json.totalItem || 0),
+          totalNilai: Number(json.totalNilai || 0),
+          totalStokMenipis: Number(json.totalStokMenipis || 0),
+          opnameTerakhir: json.opnameTerakhir ?? null,
+          nilaiSelisihOpnameTerakhir: Number(json.nilaiSelisihOpnameTerakhir || 0),
+          items: Array.isArray(json.items) ? json.items : [],
+        });
+        setError('');
+      } catch (err: any) {
+        if (active) setError(err?.message || 'Gagal memuat laporan stok');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [mounted, reloadKey]);
+
+  if (!mounted) return <LaporanStokReport data={{ ...data, items: [] }} periode={PERIODE_LABELS[periode]} />;
+  if (loading && data.items.length === 0) {
+    return (
+      <div className="py-12 text-center text-slate-400">
+        <p className="text-3xl">⏳</p>
+        <p className="mt-2 text-sm font-semibold">Memuat laporan stok dari database…</p>
+      </div>
+    );
+  }
+  if (error && data.items.length === 0) {
+    return (
+      <div className="py-12 text-center text-red-500">
+        <p className="text-3xl">⚠️</p>
+        <p className="mt-2 text-sm font-semibold">{error}</p>
+        <button onClick={() => setReloadKey(k => k + 1)} className="mt-3 rounded-xl bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white">Coba lagi</button>
+      </div>
+    );
+  }
   return <LaporanStokReport data={data} periode={PERIODE_LABELS[periode]} />;
 }
 

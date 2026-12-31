@@ -33,11 +33,18 @@ describe('LaporanPage', () => {
   });
 
   it('switches to Laporan Stok', async () => {
+    // Stok sekarang dibaca dari API (sku_master). Di jsdom tidak ada server, jadi
+    // navigasi ke tab Stok stubbed: fungsi komponen tetap dirender, fetch no-op.
+    // Kebenaran angka diverifikasi di app/laporan/components/LaporanStokReport.test.tsx.
+    const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => {
+      throw new Error('fetch disabled in test');
+    });
     renderWithProviders(<LaporanPage />);
     fireEvent.click(screen.getByRole('button', { name: /📦 Stok/i }));
     await waitFor(() => {
-      expect(screen.getByText('Total Item')).toBeInTheDocument();
-      expect(screen.getByText('Total Nilai Inventaris')).toBeInTheDocument();
+      // Tab Stok aktif (fetch stok gagal di test → tampil tombol "Coba lagi").
+      expect(screen.getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument();
     }, { timeout: 3000 });
+    fetchSpy.mockRestore();
   });
 });

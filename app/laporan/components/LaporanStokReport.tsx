@@ -3,15 +3,25 @@
 import React, { useState } from 'react';
 
 interface StokItem {
+  sku?: string;
   nama: string;
   stok: number;
   nilai: number;
   kategori: string;
+  hpp?: number;
+  stokMinimum?: number;
+  /** Selisih hasil opname terakhir untuk SKU ini (0 = cocok / belum pernah opname). */
+  selisihOpnameTerakhir?: number;
 }
 
 export interface LaporanStokData {
   totalItem: number;
   totalNilai: number;
+  totalStokMenipis?: number;
+  /** Tanggal (YYYY-MM-DD) sesi stok opname terakhir, null bila belum pernah. */
+  opnameTerakhir?: string | null;
+  /** Total nilai selisih opname terakhir (minus = stok kurang). */
+  nilaiSelisihOpnameTerakhir?: number;
   items: StokItem[];
 }
 
@@ -28,7 +38,8 @@ export function LaporanStokReport({ data, periode }: Props) {
     .filter(
       (item) =>
         item.nama.toLowerCase().includes(search.toLowerCase()) ||
-        item.kategori.toLowerCase().includes(search.toLowerCase()),
+        item.kategori.toLowerCase().includes(search.toLowerCase()) ||
+        String(item.sku || '').toLowerCase().includes(search.toLowerCase()),
     )
     .sort((a, b) => {
       if (sortBy === 'nama') return a.nama.localeCompare(b.nama);
@@ -37,6 +48,7 @@ export function LaporanStokReport({ data, periode }: Props) {
     });
 
   const maxNilai = Math.max(...data.items.map((i) => i.nilai), 1);
+  const totalMenipis = data.totalStokMenipis ?? data.items.filter(i => i.stok < (i.stokMinimum ?? 0)).length;
 
   return (
     <div>
@@ -46,7 +58,7 @@ export function LaporanStokReport({ data, periode }: Props) {
       </h2>
 
       {/* Ringkasan */}
-      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+      <div className="mt-5 grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl bg-gradient-to-br from-brand-50 to-brand-100 p-4 text-center shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-brand-500">Total Item</p>
           <p className="mt-1 text-2xl font-bold text-brand-700">{data.totalItem}</p>
@@ -55,6 +67,24 @@ export function LaporanStokReport({ data, periode }: Props) {
           <p className="text-xs font-semibold uppercase tracking-wide text-emerald-500">Total Nilai Inventaris</p>
           <p className="mt-1 text-2xl font-bold text-emerald-700">Rp {data.totalNilai.toLocaleString('id-ID')}</p>
         </div>
+        <div className={`rounded-2xl bg-gradient-to-br p-4 text-center shadow-sm ${totalMenipis > 0 ? 'from-red-50 to-red-100' : 'from-slate-50 to-slate-100'}`}>
+          <p className={`text-xs font-semibold uppercase tracking-wide ${totalMenipis > 0 ? 'text-red-500' : 'text-slate-500'}`}>Stok Menipis</p>
+          <p className={`mt-1 text-2xl font-bold ${totalMenipis > 0 ? 'text-red-600' : 'text-slate-600'}`}>{totalMenipis}</p>
+        </div>
+      </div>
+
+      {/* Konteks stok opname — penanda angka stok ini sudah diverifikasi fisik atau belum */}
+      <div className={`mt-3 rounded-xl border p-3 text-xs ${data.opnameTerakhir ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
+        {data.opnameTerakhir ? (
+          <>
+            ✅ Stok fisik terakhir di-opname pada <strong>{data.opnameTerakhir}</strong>.
+            {(data.nilaiSelisihOpnameTerakhir ?? 0) !== 0 && (
+              <> Nilai selisih saat itu <strong>{data.nilaiSelisihOpnameTerakhir! < 0 ? '−' : '+'} Rp {Math.abs(data.nilaiSelisihOpnameTerakhir!).toLocaleString('id-ID')}</strong> (minus = stok kurang).</>
+            )}
+          </>
+        ) : (
+          <>⚠️ <strong>Belum pernah ada stok opname.</strong> Angka di bawah adalah stok sistem — lakukan Stok Opname di menu Inventory untuk memverifikasi fisik.</>
+        )}
       </div>
 
       {/* Filter + Sort */}
