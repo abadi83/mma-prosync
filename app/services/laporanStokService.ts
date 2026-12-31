@@ -10,12 +10,18 @@ interface StokItem {
   stokMinimum: number;
   /** Nilai selisih opname TERAKHIR untuk SKU ini (0 bila belum pernah opname). */
   selisihOpnameTerakhir: number;
+  /** TRUE bila SKU ini hasil produksi/rakitan (badge 🔧). */
+  skuProduksi: boolean;
+  /** HPP hasil hitung komponen + jasa (khusus SKU produksi). */
+  hppProduksi: number;
 }
 
 export interface LaporanStokResponse {
   totalItem: number;
   totalNilai: number;
   totalStokMenipis: number;
+  /** Jumlah SKU produksi/rakitan di laporan ini (untuk filter ringkas). */
+  totalSkuProduksi: number;
   /** Tanggal sesi opname terakhir — penanda "seberapa segar" angka stok ini. */
   opnameTerakhir: string | null;
   /** Total nilai selisih dari sesi opname terakhir (shrinkage; minus = kurang). */
@@ -38,7 +44,9 @@ export async function getLaporanStok(tokoId?: string, _periode?: string): Promis
   const { rows: items } = await query(
     `SELECT sku, nama, COALESCE(kategori, '') AS kategori,
             COALESCE(stok, 0) AS stok, COALESCE(min_stok, 0) AS stok_minimum,
-            COALESCE(NULLIF(harga_beli_baru, 0), NULLIF(harga_modal_lama, 0), 0) AS hpp
+            COALESCE(NULLIF(harga_beli_baru, 0), NULLIF(harga_modal_lama, 0), 0) AS hpp,
+            COALESCE(sku_produksi, FALSE) AS sku_produksi,
+            COALESCE(hpp_produksi, 0) AS hpp_produksi
        FROM sku_master
       WHERE toko_id = $1 AND COALESCE(aktif, 1) = 1
       ORDER BY nama, sku`,
@@ -75,6 +83,8 @@ export async function getLaporanStok(tokoId?: string, _periode?: string): Promis
       nilai: stok * hpp,
       stokMinimum: Number(i.stok_minimum || 0),
       selisihOpnameTerakhir: selisihMap.get(String(i.sku)) || 0,
+      skuProduksi: !!i.sku_produksi,
+      hppProduksi: Number(i.hpp_produksi || 0),
     };
   });
 
@@ -82,6 +92,7 @@ export async function getLaporanStok(tokoId?: string, _periode?: string): Promis
     totalItem: mapped.length,
     totalNilai: mapped.reduce((sum, i) => sum + i.nilai, 0),
     totalStokMenipis: mapped.filter(i => i.stok < i.stokMinimum).length,
+    totalSkuProduksi: mapped.filter(i => i.skuProduksi).length,
     opnameTerakhir,
     nilaiSelisihOpnameTerakhir: (opnameRows as any[]).reduce(
       (sum, r) => sum + Number(r.selisih || 0) * (mapped.find(m => m.sku === r.sku)?.hpp || 0),

@@ -36,14 +36,17 @@ describe('Shortcut "Edit Produk" — buka form Ubah SKU langsung', () => {
   async function renderSiap() {
     const fn = stubFetch();
     render(<SkuProvider><SkuTab /></SkuProvider>);
+    // Tunggu daftar benar-benar terisi: listener "buka form" hanya ada setelah SkuTab
+    // ter-mount dan datanya siap, jadi event yang dikirim terlalu dini bisa terlewat.
     await screen.findByText(/Master SKU/i);
+    await screen.findByText('SKU-A');
     return fn;
   }
 
   it('event mintaUbahSku membuka form Ubah SKU tanpa lewat daftar', async () => {
     await renderSiap();
 
-    await act(async () => { mintaUbahSku({ id: 'id-b', sku: 'SKU-B' }); });
+    act(() => { mintaUbahSku({ id: 'id-b', sku: 'SKU-B' }); });
 
     await waitFor(() => expect(screen.getByText(/Ubah SKU/)).toBeInTheDocument());
     // Judul form menampilkan kode SKU yang dibuka.
@@ -53,7 +56,7 @@ describe('Shortcut "Edit Produk" — buka form Ubah SKU langsung', () => {
   it('tab form awal bisa langsung diarahkan (mis. tab Harga)', async () => {
     await renderSiap();
 
-    await act(async () => { mintaUbahSku({ id: 'id-b', sku: 'SKU-B', tabForm: 'harga' }); });
+    act(() => { mintaUbahSku({ id: 'id-b', sku: 'SKU-B', tabForm: 'harga' }); });
 
     const tabHarga = await screen.findByRole('tab', { name: /Harga/i });
     expect(tabHarga).toHaveAttribute('aria-selected', 'true');
@@ -102,7 +105,7 @@ describe('Shortcut "Edit Produk" — buka form Ubah SKU langsung', () => {
   it('SKU yang belum dimuat diambil lewat ?cek=<id> lalu form tetap terbuka', async () => {
     const fn = await renderSiap();
 
-    await act(async () => { mintaUbahSku({ id: 'id-c' }); });
+    act(() => { mintaUbahSku({ id: 'id-c' }); });
 
     await waitFor(() => expect(fn.mock.calls.some(c => String(c[0]).includes('/api/sku-master?cek=id-c'))).toBe(true));
     await waitFor(() => expect(screen.getByText(/Ubah SKU/)).toBeInTheDocument());

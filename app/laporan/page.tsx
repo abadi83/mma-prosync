@@ -80,7 +80,7 @@ export default function LaporanPage() {
    * (sebelumnya ekspor tab Stok tidak berisi baris apa pun karena datanya lokal di tab).
    */
   const [dataStok, setDataStok] = useState<LaporanStokData>({
-    totalItem: 0, totalNilai: 0, totalStokMenipis: 0,
+    totalItem: 0, totalNilai: 0, totalStokMenipis: 0, totalSkuProduksi: 0,
     opnameTerakhir: null, nilaiSelisihOpnameTerakhir: 0, items: [],
   });
   const [mounted, setMounted] = useState(false);
@@ -236,6 +236,7 @@ export default function LaporanPage() {
         String(i.hpp || 0),
         String(i.nilai),
         String(i.selisihOpnameTerakhir || 0),
+        i.skuProduksi ? 'Produksi' : '',
       ]);
     }
     return [];
@@ -243,7 +244,7 @@ export default function LaporanPage() {
 
   const exportHeaders =
     jenis === 'stok'
-      ? ['SKU', 'Produk', 'Kategori', 'Stok', 'HPP', 'Nilai (Rp)', 'Selisih Opname']
+      ? ['SKU', 'Produk', 'Kategori', 'Stok', 'HPP', 'Nilai (Rp)', 'Selisih Opname', 'Tipe SKU']
       : ['Komponen', 'Jumlah (Rp)'];
 
   return (
@@ -652,6 +653,7 @@ function LaporanStok({ periode, data, setData }: {
           totalItem: Number(json.totalItem || 0),
           totalNilai: Number(json.totalNilai || 0),
           totalStokMenipis: Number(json.totalStokMenipis || 0),
+          totalSkuProduksi: Number(json.totalSkuProduksi || 0),
           opnameTerakhir: json.opnameTerakhir ?? null,
           nilaiSelisihOpnameTerakhir: Number(json.nilaiSelisihOpnameTerakhir || 0),
           items: Array.isArray(json.items) ? json.items : [],

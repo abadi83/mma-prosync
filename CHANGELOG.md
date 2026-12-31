@@ -12,6 +12,25 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.4 — Laporan Stok lebih rapi: scroll di atas, urut Stok/Nilai terbanyak, badge SKU Produksi
+
+**Tipe:** update
+**Oleh:** Tim MMA
+
+Tabel **📦 Stok** di menu Laporan dirapikan agar tidak meluber ke samping dan lebih cepat dipakai untuk mencari produk paling banyak stoknya atau paling bernilai.
+
+- **Scrollbar di ATAS tabel** — kolom paling kanan (Nilai & Proporsi) bisa dijangkau tanpa menggulir ke dasar tabel. Batang atas dan bawah selalu sinkron, dan hanya muncul bila tabel memang meluber.
+- Tabel kini memakai **lebar kolom tetap + tinggi baris lebih ringkas** dan **header menempel (sticky)** saat digulir, sehingga tidak ada lagi kolom yang melebar tak terkendali.
+- **Urutan** lewat menu pilihan: `Nama A–Z`, **Stok Terbanyak**, Stok Tersedikit, **Nilai Terbanyak**, Nilai Tersedikit.
+- Filter cepat berbentuk tombol ringkas: **Semua**, **🔧 N SKU produksi**, **📦 SKU biasa**, dan **⚠ Menipis (N)** — bisa dikombinasikan dengan pencarian SKU/nama/kategori, plus tombol **✕ Reset filter**.
+- **Badge 🔧 Produksi** kini tampil di bawah nama produk untuk SKU rakitan (HPP hasil hitung komponen terlihat saat kursor diarahkan), plus badge **⚠ Menipis** untuk stok di bawah minimum.
+- Tabel dirender maksimum **300 baris** sekaligus agar tetap ringan untuk katalog ribuan SKU; bila lebih, muncul keterangan jumlah baris yang ditampilkan.
+- Ekspor CSV laporan Stok menambah kolom **Tipe SKU** (Produksi / kosong) mengikuti data di tabel.
+
+Perhitungan stok, HPP, dan nilai inventaris tidak berubah. API `GET /api/laporan-stok` hanya menambah kolom `skuProduksi`, `hppProduksi`, dan ringkasan `totalSkuProduksi`.
+
+<!-- key: rilis-1-9-4-laporan-stok-rapi-urut-badge-produksi -->
+
 ## 1.9.3 — Laporan Stok: kode SKU tampil & bisa dicari
 
 **Tipe:** update
