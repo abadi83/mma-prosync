@@ -12,8 +12,29 @@ const queryMock = vi.fn(async (sql: string, params: any[] = []) => {
       { id: 'k2', kode: 'K07', nama: 'Listrik dan Lampu', urutan: 2, sub: [] },
     ], rowCount: 2 };
   }
+  if (s.startsWith('SELECT TRIM(m.kategori)')) {
+    // getKategoriMentah
+    return { rows: [{ nama: 'TOOLS', jumlahSku: 953 }, { nama: 'WATERING', jumlahSku: 541 }], rowCount: 2 };
+  }
+  if (s.startsWith('SELECT id FROM kategori_sub')) {
+    return { rows: [], rowCount: 0 }; // belum ada duplikat
+  }
+  if (s.startsWith('SELECT kode FROM kategori_sub')) {
+    return { rows: [{ kode: 'K01' }], rowCount: 1 };
+  }
+  if (s.startsWith('SELECT COUNT(*)')) {
+    return { rows: [{ n: 1 }], rowCount: 1 };
+  }
   if (s.startsWith('INSERT INTO kategori_sub')) {
+    // daftarkanKategori: RETURNING id, urutan (kode dibuat SQL). simpanKategoriSub: RETURNING id.
+    if (s.includes('urutan')) return { rows: [{ id: 'k1', urutan: 3 }], rowCount: 1 };
     return { rows: [{ id: `kat-${params[1]}` }], rowCount: 1 };
+  }
+  if (s.startsWith('INSERT INTO subkategori')) {
+    return { rows: [{ id: 'sub1', kode: 'K01-02', nama: params[3], urutan: 2 }], rowCount: 1 };
+  }
+  if (s.startsWith('DELETE FROM')) {
+    return { rows: [], rowCount: 1 };
   }
   return { rows: [], rowCount: 1 };
 });
@@ -24,7 +45,7 @@ vi.mock('@/lib/db', () => ({
   queryRows: async (sql: string, params?: any[]) => (await queryMock(sql, params)).rows,
 }));
 
-import { GET, PUT } from './route';
+import { GET, POST, DELETE, PUT } from './route';
 
 function cookieSesi(tokoId = TOKO_SESI): string {
   const token = signAuthToken({ sub: 'admin@toko.id', name: 'Admin', tokoId, role: 'admin', roles: ['admin'] });
@@ -98,6 +119,72 @@ describe('PUT /api/kategori-sub', () => {
 
   it('400 bila field kategori bukan array', async () => {
     const res = await PUT(reqPUT({ kategori: 'Material' }));
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('GET /api/kategori-sub?mentah=1', () => {
+  it('mengembalikan kategori mentah dari sku_master yang belum terdaftar', async () => {
+    const res = await GET(new Request('http://localhost/api/kategori-sub?mentah=1', { headers: { cookie: cookieSesi() } }));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toEqual([
+      { nama: 'TOOLS', jumlahSku: 953 },
+      { nama: 'WATERING', jumlahSku: 541 },
+    ]);
+  });
+});
+
+describe('POST /api/kategori-sub', () => {
+  it('mendaftarkan kategori baru', async () => {
+    const res = await POST(new Request('http://localhost/api/kategori-sub', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: cookieSesi() },
+      body: JSON.stringify({ nama: 'TOOLS' }),
+    }));
+    expect(res.status).toBe(201);
+    const insert = queryMock.mock.calls.find(c => String(c[0]).includes('INSERT INTO kategori_sub'));
+    expect(insert?.[1]?.[1]).toBe('TOOLS');
+  });
+
+  it('menambah sub kategori ke kategori tertentu', async () => {
+    const res = await POST(new Request('http://localhost/api/kategori-sub', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: cookieSesi() },
+      body: JSON.stringify({ kategoriId: 'k1', nama: 'Pasir' }),
+    }));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.nama).toBe('Pasir');
+  });
+
+  it('menolak nama kosong', async () => {
+    const res = await POST(new Request('http://localhost/api/kategori-sub', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: cookieSesi() },
+      body: JSON.stringify({ nama: '   ' }),
+    }));
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('DELETE /api/kategori-sub', () => {
+  it('menghapus kategori', async () => {
+    const res = await DELETE(new Request('http://localhost/api/kategori-sub?id=k1', { headers: { cookie: cookieSesi() } }));
+    expect(res.status).toBe(200);
+    const del = queryMock.mock.calls.find(c => String(c[0]).includes('DELETE FROM kategori_sub'));
+    expect(del).toBeTruthy();
+  });
+
+  it('menghapus sub kategori saat jenis=sub', async () => {
+    const res = await DELETE(new Request('http://localhost/api/kategori-sub?id=s1&jenis=sub', { headers: { cookie: cookieSesi() } }));
+    expect(res.status).toBe(200);
+    const del = queryMock.mock.calls.find(c => String(c[0]).includes('DELETE FROM subkategori'));
+    expect(del).toBeTruthy();
+  });
+
+  it('400 bila id kosong', async () => {
+    const res = await DELETE(new Request('http://localhost/api/kategori-sub', { headers: { cookie: cookieSesi() } }));
     expect(res.status).toBe(400);
   });
 });

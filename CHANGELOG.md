@@ -12,6 +12,24 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.7 — Tab Kategori: kelola Kategori & Sub Kategori + tandai resmi vs mentah
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+Kategori & Sub Kategori kini punya **tab sendiri** di Data Master (**🏷️ Kategori**) supaya bisa dirapikan, bukan lagi hanya lewat form SKU.
+
+- **Kategori Resmi** ditampilkan sebagai kartu dengan **penanda merah** (`● Resmi`) — inilah 14 kategori & 80 sub kategori dari database yang dipakai dropdown form SKU.
+- **Tambah Kategori** baru dan **+ Sub Kategori** per kategori — langsung tersimpan ke database dan langsung ikut muncul di dropdown form SKU.
+- **Hapus** kategori atau sub kategori lewat tombol 🗑️ / ✕ dengan konfirmasi. SKU yang memakai nama itu **tidak dihapus** (kategori tetap tersimpan sebagai teks), jadi aman.
+- Bagian **⚠️ Kategori Mentah** menampilkan nilai kolom kategori hasil **upload Excel** yang belum terdaftar resmi (mis. `TOOLS`, `WATERING`, `DOORING`, `nan`), lengkap dengan **jumlah SKU**-nya. Tombol **Daftarkan** memindahkannya menjadi kategori resmi.
+- Kolom **Kategori di tabel Master SKU** kini ikut menandai: kategori resmi tampil dengan latar **merah muda**, kategori mentah tampil biasa — memudahkan melihat mana yang belum dirapikan.
+- API **`/api/kategori-sub`** diperluas: `GET ?mentah=1` (daftar kategori mentah), `POST` (tambah kategori / sub kategori), `DELETE ?id=…&jenis=sub` (hapus). `GET` & `PUT` lama tetap sama.
+
+Untuk analisa barang nantinya: kategori & sub kategori resmi bisa dipakai sebagai acuan pengelompokan yang seragam.
+
+<!-- key: rilis-1-9-7-tab-kategori-kelola-dan-tandai-resmi-mentah -->
+
 ## 1.9.6 — Filter Kategori di Master SKU
 
 **Tipe:** fitur

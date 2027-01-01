@@ -5,6 +5,7 @@ import { SkuTab } from './SkuTab';
 import { PaketBesarTab } from './PaketBesarTab';
 import { KontenSkuTab } from './KontenSkuTab';
 import { SupplierTab } from './SupplierTab';
+import { KategoriTab } from './KategoriTab';
 import { TokoTab } from './TokoTab';
 import { PelangganTab } from './PelangganTab';
 import { FleetTab } from './FleetTab';
@@ -18,7 +19,7 @@ import { SkuLaporanSinkron } from './SkuLaporanSinkron';
 import { EVENT_UBAH_SKU } from './bukaUbahSku';
 import { useEffect } from 'react';
 
-type Tab = 'sku' | 'produksi' | 'paketbesar' | 'konten' | 'supplier' | 'toko' | 'taskharga' | 'pelanggan' | 'fleet' | 'uploadmp';
+type Tab = 'sku' | 'produksi' | 'paketbesar' | 'konten' | 'supplier' | 'kategori' | 'toko' | 'taskharga' | 'pelanggan' | 'fleet' | 'uploadmp';
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'sku', label: 'SKU', icon: '📦' },
@@ -27,6 +28,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'paketbesar', label: 'Paket Besar', icon: '🚛' },
   { key: 'konten', label: 'Konten', icon: '📸' },
   { key: 'supplier', label: 'Supplier', icon: '🏭' },
+  { key: 'kategori', label: 'Kategori', icon: '🏷️' },
   { key: 'toko', label: 'Toko Marketplace', icon: '🏬' },
   { key: 'taskharga', label: 'Task Harga', icon: '💲' },
   { key: 'pelanggan', label: 'Pelanggan', icon: '👥' },
@@ -107,6 +109,7 @@ export default function DataMasterPage() {
         {tab === 'paketbesar' && <PaketBesarTab />}
         {tab === 'konten' && <KontenSkuTab />}
         {tab === 'supplier' && <SupplierTab />}
+        {tab === 'kategori' && <KategoriTab />}
         {tab === 'toko' && <TokoTab />}
         {tab === 'taskharga' && <TaskHargaTab />}
         {tab === 'pelanggan' && <PelangganTab />}

@@ -125,3 +125,112 @@ export async function simpanKategoriSub(
 
   return { ok: true, kategori: await getKategoriSub(owner) };
 }
+
+/** Baris kategori mentah dari sku_master yang belum terdaftar di kategori_sub. */
+export interface KategoriMentahItem {
+  nama: string;
+  jumlahSku: number;
+}
+
+/**
+ * Daftar nilai kolom `sku_master.kategori` yang BELUM ada di tabel `kategori_sub`
+ * (disebut "kategori mentah" — berasal dari upload Excel, bukan daftar resmi).
+ * Nilai kosong / 'nan' diabaikan. Dikembalikan terurut dari yang paling banyak dipakai.
+ */
+export async function getKategoriMentah(tokoId?: string): Promise<KategoriMentahItem[]> {
+  const owner = tokoId || DEFAULT_TOKO;
+  const { rows } = await query(
+    `SELECT TRIM(m.kategori) AS nama, COUNT(*)::int AS "jumlahSku"
+       FROM sku_master m
+      WHERE COALESCE(TRIM(m.kategori), '') <> ''
+        AND LOWER(TRIM(m.kategori)) <> 'nan'
+        AND NOT EXISTS (
+              SELECT 1 FROM kategori_sub k
+               WHERE k.toko_id = $1 AND LOWER(TRIM(k.nama)) = LOWER(TRIM(m.kategori))
+            )
+      GROUP BY TRIM(m.kategori)
+      ORDER BY COUNT(*) DESC, TRIM(m.kategori)`,
+    [owner]
+  );
+  return rows.map((r: any) => ({ nama: r.nama, jumlahSku: Number(r.jumlahSku || 0) }));
+}
+
+/**
+ * Daftarkan satu kategori (nama) ke tabel kategori_sub, urutan otomatis setelah
+ * kategori terakhir. Dipakai tombol "Daftarkan" pada kategori mentah dari Excel.
+ * Idempoten terhadap nama (case-insensitive): bila sudah ada, kembalikan yang lama.
+ */
+export async function daftarkanKategori(nama: string, tokoId?: string): Promise<KategoriBakuItem | null> {
+  const owner = tokoId || DEFAULT_TOKO;
+  const namaBersih = String(nama || '').trim();
+  if (!namaBersih) return null;
+
+  // Cek duplikat (case-insensitive) — pakai unique index yang sudah ada.
+  const ada = await queryRow(
+    `SELECT id FROM kategori_sub WHERE toko_id = $1 AND LOWER(nama) = LOWER($2)`,
+    [owner, namaBersih]
+  );
+  if (ada) return (await getKategoriSub(owner)).find((k: any) => k.id === ada.id) || null;
+
+  const baris = await queryRow<{ id: string; urutan: number }>(
+    `INSERT INTO kategori_sub (toko_id, kode, nama, urutan)
+     VALUES (
+       $1,
+       'K' || LPAD((COALESCE((SELECT MAX(urutan) FROM kategori_sub WHERE toko_id = $1), 0) + 1)::text, 2, '0'),
+       $2,
+       COALESCE((SELECT MAX(urutan) FROM kategori_sub WHERE toko_id = $1), 0) + 1
+     )
+     RETURNING id, urutan`,
+    [owner, namaBersih]
+  );
+  if (!baris) return null;
+  return (await getKategoriSub(owner)).find((k: any) => k.id === baris.id) || null;
+}
+
+/** Tambah sub kategori ke sebuah kategori (id), urutan otomatis. */
+export async function tambahSubKategori(kategoriId: string, nama: string, tokoId?: string): Promise<SubKategoriItem | null> {
+  const owner = tokoId || DEFAULT_TOKO;
+  const namaBersih = String(nama || '').trim();
+  if (!namaBersih) return null;
+
+  const kategori = await queryRow<{ kode: string }>(
+    `SELECT kode FROM kategori_sub WHERE id = $1 AND toko_id = $2`,
+    [kategoriId, owner]
+  );
+  if (!kategori) return null;
+
+  const kode = `${kategori.kode}-${String(
+    ((await queryRow<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM subkategori WHERE kategori_id = $1`, [kategoriId]
+    ))?.n || 0) + 1
+  ).padStart(2, '0')}`;
+
+  const baris = await queryRow(
+    `INSERT INTO subkategori (toko_id, kategori_id, kode, nama, urutan)
+     VALUES ($1, $2, $3, $4, COALESCE((SELECT MAX(urutan) FROM subkategori WHERE kategori_id = $2), 0) + 1)
+     RETURNING id, kode, nama, urutan`,
+    [owner, kategoriId, kode, namaBersih]
+  );
+  if (!baris) return null;
+  return { id: baris.id, kode: baris.kode, nama: baris.nama, urutan: Number(baris.urutan || 0) };
+}
+
+/** Hapus satu kategori beserta sub kategorinya (ON DELETE CASCADE). */
+export async function hapusKategori(id: string, tokoId?: string): Promise<boolean> {
+  const owner = tokoId || DEFAULT_TOKO;
+  const { rowCount } = await query(
+    `DELETE FROM kategori_sub WHERE id = $1 AND toko_id = $2`,
+    [id, owner]
+  );
+  return (rowCount || 0) > 0;
+}
+
+/** Hapus satu sub kategori. */
+export async function hapusSubKategori(id: string, tokoId?: string): Promise<boolean> {
+  const owner = tokoId || DEFAULT_TOKO;
+  const { rowCount } = await query(
+    `DELETE FROM subkategori WHERE id = $1 AND toko_id = $2`,
+    [id, owner]
+  );
+  return (rowCount || 0) > 0;
+}

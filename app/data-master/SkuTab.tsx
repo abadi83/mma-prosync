@@ -215,6 +215,11 @@ export function SkuTab() {
     }
     return Array.from(unik.values()).sort((a, b) => a.localeCompare(b, 'id', { sensitivity: 'base' }));
   }, [kategoriTerpakai]);
+  /** Set nama kategori resmi (terdaftar di kategori_sub) — untuk hilite merah di tabel. */
+  const kategoriResmiSet = useMemo(
+    () => new Set(kategoriDaftar.map(k => k.nama.trim().toLowerCase()).filter(Boolean)),
+    [kategoriDaftar]
+  );
   /** Sub kategori yang sudah terpakai, per kategori terpilih. */
   const subTerpakai = useMemo(
     () => {
@@ -1388,7 +1393,7 @@ export function SkuTab() {
                   {item.skuProduksi && <BadgeProduksi hpp={item.hppProduksi} />}
                 </td>
                 <td className="px-1.5 py-1.5"><span className={`rounded-full px-1 py-0.5 text-[10px] font-semibold ${item.grade === 'A' ? 'bg-emerald-100 text-emerald-700' : item.grade === 'B' ? 'bg-amber-100 text-amber-700' : item.grade === 'C' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{item.grade || '-'}</span></td>
-                <td className="px-1.5 py-1.5 text-[10px] text-slate-600 truncate" title={item.subKategori ? `${item.kategori || '-'} › ${item.subKategori}` : (item.kategori || '')}>{item.kategori || '-'}{item.subKategori ? <span className="text-slate-400"> › {item.subKategori}</span> : null}</td>
+                <td className="px-1.5 py-1.5 text-[10px] text-slate-600 truncate" title={item.subKategori ? `${item.kategori || '-'} › ${item.subKategori}` : (item.kategori || '')}>{item.kategori ? <span className={kategoriResmiSet.has(item.kategori.trim().toLowerCase()) ? 'rounded bg-red-100 px-1 py-0.5 font-semibold text-red-700' : ''}>{item.kategori}</span> : '-'}{item.subKategori ? <span className="text-slate-400"> › {item.subKategori}</span> : null}</td>
                 <td className="px-1.5 py-1.5">{(() => { const r = relasiInduk.get(item.sku); if (!r || r.status === 'mandiri') return <span className="text-slate-300">-</span>; if (r.status === 'varian') return <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700" title={`Menginduk ke SKU ${r.parent}`}>🔗 {r.parent}</span>; return <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700" title="SKU induk — punya varian yang berbagi stok">👑 Induk</span>; })()}</td>
                 <td className="px-1.5 py-1.5 text-[11px] whitespace-nowrap">{item.hargaBaru > 0 ? `Rp ${item.hargaBaru.toLocaleString('id-ID')}` : <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-600">⚠ 0</span>}</td>
                 <td className="px-1.5 py-1.5 text-[11px] font-semibold text-brand-700 whitespace-nowrap">Rp {item.hargaJual.toLocaleString('id-ID')}</td>
