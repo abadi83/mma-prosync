@@ -44,6 +44,7 @@ import { SkuMpTidakCocokPanel } from './SkuMpTidakCocokPanel';
 import { SkuHppAlertPanel } from './SkuHppAlertPanel';
 import SkuTableScroll from './SkuTableScroll';
 import { BadgeProduksi } from './BadgeProduksi';
+import { BadgeVarian } from './BadgeVarian';
 import { LabelSkuProduksi, PanelKomponenProduksi } from './SkuProduksiInfo';
 import { EVENT_UBAH_SKU, type DetailUbahSku } from './bukaUbahSku';
 import { PilihKategori } from './PilihKategori';
@@ -1387,10 +1388,11 @@ export function SkuTab() {
                 onMouseMove={e => { const src = gambarMap[item.sku]; if (src) setHoverImg({ src, nama: item.nama, x: e.clientX, y: e.clientY }); }}
                 onMouseLeave={() => setHoverImg(null)}
               >
-                <td className="px-1.5 py-1.5 font-mono text-[11px] text-brand-700 truncate" title={item.sku}>{item.sku}{item.skuProduksi && <span className="ml-0.5"><BadgeProduksi hpp={item.hppProduksi} ringkas /></span>}{gambarMap[item.sku] && <span className="ml-0.5" title="Ada foto — arahkan kursor untuk preview">📷</span>}{item.videoKonten && <span className="ml-0.5" title="Sudah ada video konten">🎬</span>}</td>
+                <td className="px-1.5 py-1.5 font-mono text-[11px] text-brand-700 truncate" title={item.sku}>{item.sku}{item.skuProduksi && <span className="ml-0.5"><BadgeProduksi hpp={item.hppProduksi} ringkas /></span>}{item.skuVarian && <span className="ml-0.5"><BadgeVarian hpp={item.hppVarian} ringkas /></span>}{gambarMap[item.sku] && <span className="ml-0.5" title="Ada foto — arahkan kursor untuk preview">📷</span>}{item.videoKonten && <span className="ml-0.5" title="Sudah ada video konten">🎬</span>}</td>
                 <td className="px-1.5 py-1.5 truncate text-[11px] font-medium text-slate-800" title={item.nama}>
                   <div className="truncate">{item.nama}</div>
                   {item.skuProduksi && <BadgeProduksi hpp={item.hppProduksi} />}
+                  {item.skuVarian && <BadgeVarian hpp={item.hppVarian} />}
                 </td>
                 <td className="px-1.5 py-1.5"><span className={`rounded-full px-1 py-0.5 text-[10px] font-semibold ${item.grade === 'A' ? 'bg-emerald-100 text-emerald-700' : item.grade === 'B' ? 'bg-amber-100 text-amber-700' : item.grade === 'C' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{item.grade || '-'}</span></td>
                 <td className="px-1.5 py-1.5 text-[10px] text-slate-600 truncate" title={item.subKategori ? `${item.kategori || '-'} › ${item.subKategori}` : (item.kategori || '')}>{item.kategori ? <span className={kategoriResmiSet.has(item.kategori.trim().toLowerCase()) ? 'rounded bg-red-100 px-1 py-0.5 font-semibold text-red-700' : ''}>{item.kategori}</span> : '-'}{item.subKategori ? <span className="text-slate-400"> › {item.subKategori}</span> : null}</td>

@@ -19,6 +19,14 @@ export interface SkuItem {
   skuProduksi?: boolean;
   /** HPP hasil hitung komponen + jasa (khusus SKU produksi). */
   hppProduksi?: number;
+  /** TRUE bila SKU ini SKU Varian gabungan (badge 🔗). */
+  skuVarian?: boolean;
+  /** HPP presisi hasil rekalkulasi SKU Varian. */
+  hppVarian?: number;
+  /** Harga jual SEBELUM rekalkulasi SKU Varian. */
+  hargaJualLama?: number;
+  /** Harga jual rekomendasi SKU Varian. */
+  hargaJualBaru?: number;
 }
 
 const SYNC_INTERVAL = 60000; // 60 detik (sebelumnya 30s — hemat bandwidth 4700 SKU)

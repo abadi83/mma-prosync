@@ -16,6 +16,14 @@ export interface SkuItem {
   skuProduksi?: boolean;
   /** HPP hasil hitung komponen + jasa (khusus SKU produksi). */
   hppProduksi?: number;
+  /** TRUE bila SKU ini SKU Varian (gabungan beberapa SKU komponen — badge 🔗). */
+  skuVarian?: boolean;
+  /** HPP presisi hasil rekalkulasi SKU Varian. */
+  hppVarian?: number;
+  /** Harga jual SEBELUM rekalkulasi SKU Varian (acuan perbandingan). */
+  hargaJualLama?: number;
+  /** Harga jual rekomendasi SKU Varian (belum tentu diterapkan ke hargaJual). */
+  hargaJualBaru?: number;
 }
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
@@ -23,7 +31,9 @@ const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000
 const SELECT_SQL = `SELECT id, created_at, sku, nama, grade, kode_supplier_varian, status_edit_gambar, status_upload_toko,
   supplier, kategori, sub_kategori, satuan, harga_modal_lama, harga_beli_baru, harga_jual, diskon_persen, harga_diskon, stok, min_stok, aktif, perubahan_harga_beli,
   video_konten, gambar_toko, paket_besar, COALESCE(parent_sku,'') AS parent_sku, tipe_stok,
-  COALESCE(sku_produksi, FALSE) AS sku_produksi, COALESCE(hpp_produksi, 0) AS hpp_produksi
+  COALESCE(sku_produksi, FALSE) AS sku_produksi, COALESCE(hpp_produksi, 0) AS hpp_produksi,
+  COALESCE(sku_varian, FALSE) AS sku_varian, COALESCE(hpp_varian, 0) AS hpp_varian,
+  COALESCE(harga_jual_lama, 0) AS harga_jual_lama, COALESCE(harga_jual_baru, 0) AS harga_jual_baru
   FROM sku_master`;
 
 function mapRow(row: any): SkuItem {
@@ -42,6 +52,10 @@ function mapRow(row: any): SkuItem {
     tipeStok: row.tipe_stok === 'share' ? 'share' : 'mandiri',
     skuProduksi: !!row.sku_produksi,
     hppProduksi: Number(row.hpp_produksi || 0),
+    skuVarian: !!row.sku_varian,
+    hppVarian: Number(row.hpp_varian || 0),
+    hargaJualLama: Number(row.harga_jual_lama || 0),
+    hargaJualBaru: Number(row.harga_jual_baru || 0),
   };
 }
 

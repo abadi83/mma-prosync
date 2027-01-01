@@ -12,6 +12,24 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.8 — SKU Varian: rekalkulasi HPP presisi & perbandingan harga jual lama vs baru
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+Tab baru **🔗 SKU Varian** di Data Master untuk SKU yang merupakan **gabungan beberapa SKU** (mis. `DYT-003+MUYA-049+AO-4-B`). Fitur ini menghitung ulang HPP SKU yang sudah berlabel *share* menjadi lebih presisi, lalu membandingkan **harga jual lama vs baru** per toko marketplace.
+
+- **Pilih SKU existing** — cari/filter SKU yang sudah berlabel `share` atau kodenya memuat `+` untuk diedit sebagai SKU Varian.
+- **Komponen penyusun** — setiap komponen bisa berupa SKU induk maupun SKU Produksi; HPP-nya mengikuti harga beli terbaru SKU tersebut (dengan penanda ⚠️ bila harga bahan berubah sejak HPP dihitung).
+- **Grup biaya lengkap** — SKU Komponen, **Packaging** (kardus/lakban/bubble wrap), Bahan Manual, dan Biaya Jasa.
+- **Rekomendasi harga jual per toko** memakai setelan fee, pajak, operasional, dan target keuntungan tiap toko marketplace.
+- **Perbandingan harga** — tampil **harga jual lama → baru** beserta **kenaikan/penurunan (Rp & %)** dan **laba bersih** untuk setiap toko.
+- **Badge 🔗 Varian** menandai SKU Varian di Daftar SKU (bedakan dengan badge 🔧 Produksi).
+- **Stok mengikuti induk** — SKU Varian memakai `tipe_stok = 'share'`, sehingga stok komponen tidak dihitung satu per satu di inventory.
+- Migrasi **`055_create_sku_varian.sql`** menambah kolom `sku_varian`, `hpp_varian`, `varian_hash`, `harga_jual_lama`, dan `harga_jual_baru` pada `sku_master`. API baru **`/api/sku-varian`** (GET daftar/komponen/rekomendasi/existing, POST simpan).
+
+<!-- key: rilis-1-9-8-sku-varian-rekalkulasi-hpp -->
+
 ## 1.9.7 — Tab Kategori: kelola Kategori & Sub Kategori + tandai resmi vs mentah
 
 **Tipe:** fitur
