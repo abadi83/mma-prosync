@@ -160,6 +160,8 @@ export function SkuTab() {
   const [mpFilter, setMpFilter] = useState<'semua' | 'mp-rugi' | 'mp-tanpa' | 'mp-ada'>('semua');
   /** Filter tipe SKU: biasa / produksi / dipakai sebagai bahan. */
   const [tipeFilter, setTipeFilter] = useState<'semua' | 'produksi' | 'biasa'>('semua');
+  /** Filter kategori (nama) — pencocokan tidak peka huruf besar/kecil. */
+  const [kategoriFilter, setKategoriFilter] = useState('semua');
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -198,6 +200,21 @@ export function SkuTab() {
     () => Array.from(new Set(skus.map(s => (s.kategori || '').trim()).filter(Boolean))),
     [skus]
   );
+  /**
+   * Daftar kategori yang ada di data SKU untuk dropdown filter.
+   * Digabung tanpa peka huruf besar/kecil ("Material Dasar" vs " material dasar ")
+   * supaya tidak muncul pilihan ganda, lalu diurutkan menurut abjad.
+   */
+  const kategoriFilterOptions = useMemo(() => {
+    const unik = new Map<string, string>();
+    for (const k of kategoriTerpakai) {
+      const nama = k.trim();
+      if (!nama) continue;
+      const kunci = nama.toLowerCase();
+      if (!unik.has(kunci)) unik.set(kunci, nama);
+    }
+    return Array.from(unik.values()).sort((a, b) => a.localeCompare(b, 'id', { sensitivity: 'base' }));
+  }, [kategoriTerpakai]);
   /** Sub kategori yang sudah terpakai, per kategori terpilih. */
   const subTerpakai = useMemo(
     () => {
@@ -423,11 +440,16 @@ export function SkuTab() {
     // Filter tipe SKU: produksi vs biasa.
     if (tipeFilter === 'produksi') list = list.filter(i => i.skuProduksi === true);
     if (tipeFilter === 'biasa') list = list.filter(i => i.skuProduksi !== true);
+    // Filter kategori (nama) — tidak peka huruf besar/kecil.
+    if (kategoriFilter !== 'semua') {
+      const kunci = kategoriFilter.toLowerCase();
+      list = list.filter(i => (i.kategori || '').trim().toLowerCase() === kunci);
+    }
 
     const timestamp = (i: SkuItem) => Date.parse(i.createdAt || '') || 0;
     return [...list].sort((a, b) =>
       (urutan === 'terbaru' ? timestamp(b) - timestamp(a) : 0) || a.nama.localeCompare(b.nama) || a.sku.localeCompare(b.sku));
-  }, [skus, search, hppFilter, relasiFilter, relasiInduk, urutan, mpFilter, mpHarga, tipeFilter]);
+  }, [skus, search, hppFilter, relasiFilter, relasiInduk, urutan, mpFilter, mpHarga, tipeFilter, kategoriFilter]);
 
   // ⚠️ Jumlah SKU yang belum punya HPP (Harga Beli/Baru) — biar user/pegawai tahu harus ngelengkapi apa
   const tanpaHppCount = useMemo(() => skus.filter(s => !s.hargaBaru || s.hargaBaru <= 0).length, [skus]);
@@ -928,6 +950,10 @@ export function SkuTab() {
         </div>
         <div className="flex gap-2 flex-wrap">
           <input type="text" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="🔍 Cari SKU / Nama..." className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none sm:max-w-[180px]" />
+          <select aria-label="Filter kategori" value={kategoriFilter} onChange={e => { setKategoriFilter(e.target.value); setPage(1); }} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 focus:border-brand-500 focus:outline-none" title="Filter berdasarkan Kategori">
+            <option value="semua">Semua Kategori</option>
+            {kategoriFilterOptions.map(k => <option key={k} value={k}>{k}</option>)}
+          </select>
           <select aria-label="Urutan SKU" value={urutan} onChange={e => { setUrutan(e.target.value); setPage(1); }} className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600">
             <option value="terbaru">Terbaru ditambahkan</option>
             <option value="nama">Nama A-Z</option>

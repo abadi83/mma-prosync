@@ -12,6 +12,21 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.6 — Filter Kategori di Master SKU
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+**Master SKU** kini punya dropdown **Filter Kategori** di baris filter, supaya katalog ribuan SKU bisa dipersempit per kategori tanpa harus mengetik.
+
+- Dropdown **Semua Kategori / <nama kategori>** berisi kategori yang benar-benar terpakai di data SKU (bukan seluruh 14 kategori baku), diurutkan menurut abjad.
+- Pilihan kategori **digabung tanpa peka huruf besar/kecil** — nilai lama seperti `material dasar` dan `Material Dasar` tampil sebagai satu pilihan, dan penyaringan tetap mencocokkan keduanya.
+- Pencarian teks (SKU / nama) dan filter lain (Relasi, Data MP, Tipe SKU, Harga) bisa dikombinasikan dengan filter kategori.
+- Baris ringkasan di atas tabel ikut menyesuaikan, mis. **"12 dari 4700 SKU"**, dan halaman kembali ke halaman 1 setiap kali kategori diganti.
+- Filter kategori **tidak menyentuh** data maupun alur simpan SKU — hanya menyaring tampilan tabel.
+
+<!-- key: rilis-1-9-6-filter-kategori-master-sku -->
+
 ## 1.9.5 — Kategori & Sub Kategori jadi dropdown di form SKU (Master SKU lebih rapi)
 
 **Tipe:** fitur

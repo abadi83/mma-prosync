@@ -10,7 +10,8 @@ function renderWithProviders(ui: React.ReactElement) {
 describe('DataMasterPage', () => {
   it('renders all 4 new tabs', () => {
     renderWithProviders(<DataMasterPage />);
-    expect(screen.getByRole('tab', { name: /sku/i })).toBeInTheDocument();
+    // `/sku/i` ambigu: cocok ke "SKU", "SKU Produksi", dan "Konten SKU" → pakai exact match.
+    expect(screen.getByRole('tab', { name: 'SKU' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /supplier/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /toko marketplace/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /pelanggan/i })).toBeInTheDocument();
