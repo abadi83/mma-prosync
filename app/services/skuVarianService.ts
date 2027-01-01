@@ -415,25 +415,30 @@ export async function getDaftarVarian(tokoId?: string): Promise<RingkasVarian[]>
 
 /**
  * Simpan hasil SKU Varian ke SKU: set badge sku_varian, snapshot harga jual lama,
- * harga jual baru (rekomendasi), dan (opsional) terapkan harga baru ke harga_jual.
+ * harga jual baru (rekomendasi), dan (opsional) terapkan:
+ *   - `terapkanHargaJual` → harga baru dipakai sebagai harga_jual (master)
+ *   - `terapkanHpp`       → HPP varian presisi dipakai sebagai harga_beli_baru (Harga Modal)
  *
  * `tokoId` = toko pemilik SKU (bukan marketplace).
  */
 export async function simpanHasilVarian(
   skuId: string,
-  data: { hargaJualBaru?: number; terapkanHargaJual?: boolean },
+  data: { hargaJualBaru?: number; terapkanHargaJual?: boolean; hppVarian?: number; terapkanHpp?: boolean },
   tokoId?: string
-): Promise<{ ok: boolean; hargaLama: number; hargaJual: number } | null> {
+): Promise<{ ok: boolean; hargaLama: number; hargaJual: number; hargaBeli: number } | null> {
   const owner = tokoId || DEFAULT_TOKO;
   const row = await queryRow(
-    'SELECT COALESCE(harga_jual, 0) AS harga_jual FROM sku_master WHERE id = $1 AND toko_id = $2',
+    'SELECT COALESCE(harga_jual, 0) AS harga_jual, COALESCE(harga_beli_baru, 0) AS harga_beli_baru FROM sku_master WHERE id = $1 AND toko_id = $2',
     [skuId, owner]
   );
   if (!row) return null;
 
   const hargaSekarang = Number(row.harga_jual || 0);
+  const hargaBeliSekarang = Number(row.harga_beli_baru || 0);
   const hargaBaru = Math.max(0, Number(data.hargaJualBaru) || 0);
-  const terapkan = data.terapkanHargaJual === true && hargaBaru > 0;
+  const terapkanJual = data.terapkanHargaJual === true && hargaBaru > 0;
+  const hpp = Math.max(0, Number(data.hppVarian) || 0);
+  const terapkanHpp = data.terapkanHpp !== false && hpp > 0; // default: terapkan bila HPP ada
 
   await query(
     `UPDATE sku_master
@@ -441,12 +446,18 @@ export async function simpanHasilVarian(
             harga_jual_lama = CASE WHEN harga_jual_lama IS NULL OR harga_jual_lama = 0 THEN $1::numeric ELSE harga_jual_lama END,
             harga_jual_baru = $2::numeric,
             harga_jual = CASE WHEN $3::boolean THEN $2::numeric ELSE harga_jual END,
+            harga_beli_baru = CASE WHEN $6::boolean THEN $7::numeric ELSE harga_beli_baru END,
             updated_at = NOW()
       WHERE id = $4::uuid AND toko_id = $5::uuid`,
-    [hargaSekarang, hargaBaru, terapkan, skuId, owner]
+    [hargaSekarang, hargaBaru, terapkanJual, skuId, owner, terapkanHpp, hpp]
   );
 
-  return { ok: true, hargaLama: hargaSekarang, hargaJual: terapkan ? hargaBaru : hargaSekarang };
+  return {
+    ok: true,
+    hargaLama: hargaSekarang,
+    hargaJual: terapkanJual ? hargaBaru : hargaSekarang,
+    hargaBeli: terapkanHpp ? hpp : hargaBeliSekarang,
+  };
 }
 
 /**

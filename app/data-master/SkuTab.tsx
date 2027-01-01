@@ -46,6 +46,7 @@ import SkuTableScroll from './SkuTableScroll';
 import { BadgeProduksi } from './BadgeProduksi';
 import { BadgeVarian } from './BadgeVarian';
 import { LabelSkuProduksi, PanelKomponenProduksi } from './SkuProduksiInfo';
+import { PanelKomponenVarian } from './PanelKomponenVarian';
 import { EVENT_UBAH_SKU, type DetailUbahSku } from './bukaUbahSku';
 import { PilihKategori } from './PilihKategori';
 import {
@@ -1253,6 +1254,12 @@ export function SkuTab() {
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-lg font-bold text-slate-800">📋 Detail SKU</p>
             {detailItem.skuProduksi && <LabelSkuProduksi hpp={detailItem.hppProduksi} />}
+            {detailItem.skuVarian && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-black px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white"
+                title={`SKU Varian (gabungan) — HPP ${rupiah(detailItem.hppVarian || 0)}`}>
+                🔗 SKU Varian
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             {/* Shortcut: dari preview langsung ke form Ubah SKU (menutup preview). */}
@@ -1273,6 +1280,12 @@ export function SkuTab() {
         {detailItem.skuProduksi && (
           <div className="mt-3">
             <PanelKomponenProduksi skuOlahanId={detailItem.id} hppCadangan={detailItem.hppProduksi} />
+          </div>
+        )}
+        {/* Komponen SKU Varian */}
+        {detailItem.skuVarian && (
+          <div className="mt-3">
+            <PanelKomponenVarian skuVarianId={detailItem.id} hppCadangan={detailItem.hppVarian} />
           </div>
         )}
         <div className="mt-3"><span className="text-xs text-slate-400">🏬 Tayang di Toko Marketplace</span>

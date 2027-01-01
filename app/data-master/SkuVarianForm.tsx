@@ -42,7 +42,11 @@ export function useVarianEditor(editId: string | null | undefined, tokoList: Tok
   const [baris, setBaris] = useState<Baris[]>([]);
   const [hargaJualLama, setHargaJualLama] = useState('');
   const [hargaJualBaru, setHargaJualBaru] = useState('');
+  /** Harga Modal (harga_beli_baru) SKU saat ini — ditampilkan sebagai pembanding. */
+  const [hargaModalLama, setHargaModalLama] = useState('');
   const [terapkan, setTerapkan] = useState(false);
+  /** Terapkan HPP presisi sebagai Harga Modal baru (default aktif). */
+  const [terapkanHpp, setTerapkanHpp] = useState(true);
   const [err, setErr] = useState('');
   const [proses, setProses] = useState(false);
   const [hasil, setHasil] = useState<any>(null);
@@ -84,6 +88,7 @@ export function useVarianEditor(editId: string | null | undefined, tokoList: Tok
         setNama(data.nama || '');
         setHargaJualLama(Number(data.hargaJualLama) > 0 ? String(data.hargaJualLama) : (Number(data.hargaJual) > 0 ? String(data.hargaJual) : ''));
         setHargaJualBaru(Number(data.hargaJualBaru) > 0 ? String(data.hargaJualBaru) : '');
+        setHargaModalLama(Number(data.hargaBaru) > 0 ? String(data.hargaBaru) : '');
       })
       .catch(() => {});
   }, [editId]);
@@ -139,22 +144,24 @@ export function useVarianEditor(editId: string | null | undefined, tokoList: Tok
             })),
           hargaJualBaru: Number(hargaJualBaru) > 0 ? Number(hargaJualBaru) : undefined,
           terapkanHargaJual: terapkan,
+          hppVarian: hit.totalHpp,
+          terapkanHpp,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { setErr(data?.error || 'Gagal menyimpan SKU Varian.'); return; }
-      setHasil({ totalHpp: data?.totalHpp ?? hit.totalHpp, rekomendasi: data?.rekomendasi });
+      setHasil({ totalHpp: data?.totalHpp ?? hit.totalHpp, rekomendasi: data?.rekomendasi, hargaBeli: data?.simpan?.hargaBeli });
     } catch {
       setErr('Gagal menyimpan. Coba lagi.');
     } finally {
       setProses(false);
     }
-  }, [editId, hit.totalHpp, baris, hargaJualBaru, terapkan]);
+  }, [editId, hit.totalHpp, baris, hargaJualBaru, terapkan, terapkanHpp]);
 
   return {
-    sku, nama, baris, hit, rekomendasi, hargaJualLama, hargaJualBaru, terapkan,
+    sku, nama, baris, hit, rekomendasi, hargaJualLama, hargaJualBaru, hargaModalLama, terapkan, terapkanHpp,
     err, proses, hasil, skuList, editId,
-    setHargaJualLama, setHargaJualBaru, setTerapkan, setHasil, ubah, tambah, hapus, simpan,
+    setHargaJualLama, setHargaJualBaru, setTerapkan, setTerapkanHpp, setHasil, ubah, tambah, hapus, simpan,
   };
 }
 
@@ -188,6 +195,11 @@ export function SkuVarianForm({ tokoList, editId, onSelesai, onBatal }: {
         <p className="mt-1 text-sm text-teal-700">
           <strong>{e.nama}</strong> ({e.sku}) — HPP presisi {rupiah(e.hasil.totalHpp)}
         </p>
+        {e.hasil.hargaBeli > 0 && (
+          <p className="mt-1 text-sm text-teal-700">
+            💾 Harga Modal (harga beli) kini <strong>{rupiah(e.hasil.hargaBeli)}</strong>
+          </p>
+        )}
         <div className="mt-3 space-y-1 rounded-xl bg-white p-3 text-xs">
           <p className="font-semibold text-slate-700">Rekomendasi harga jual (lama → baru):</p>
           {rek.length === 0 && (
@@ -234,6 +246,7 @@ export function SkuVarianForm({ tokoList, editId, onSelesai, onBatal }: {
         <div className="mt-1 grid gap-1 text-sm sm:grid-cols-2">
           <div><span className="text-[11px] text-slate-500">SKU: </span><span className="font-mono font-semibold text-brand-700">{e.sku || '-'}</span></div>
           <div><span className="text-[11px] text-slate-500">Nama: </span><span className="font-semibold text-slate-800">{e.nama || '-'}</span></div>
+          <div><span className="text-[11px] text-slate-500">Harga Modal sekarang: </span><span className="font-semibold text-slate-800">{e.hargaModalLama ? rupiah(Number(e.hargaModalLama)) : '⚠ Belum ada'}</span></div>
         </div>
         <label className="mt-2 flex flex-col gap-1">
           <span className="text-[11px] font-semibold text-slate-600">Harga Jual Lama (Rp) — acuan perbandingan</span>
@@ -356,6 +369,10 @@ export function SkuVarianForm({ tokoList, editId, onSelesai, onBatal }: {
             <input type="number" value={e.hargaJualBaru} onChange={ev => e.setHargaJualBaru(ev.target.value)}
               placeholder="Pilih dari rekomendasi atau ketik sendiri"
               className="rounded-xl border px-2 py-1.5 text-sm" />
+          </label>
+          <label className="mt-2 flex items-start gap-2 rounded-xl bg-teal-50 p-2 text-[11px] text-teal-800">
+            <input type="checkbox" checked={e.terapkanHpp} onChange={ev => e.setTerapkanHpp(ev.target.checked)} />
+            <span><strong>Terapkan HPP presisi sebagai Harga Modal baru</strong> ({rupiah(e.hit.totalHpp)}). HPP dari komponen + packaging + jasa akan disimpan sebagai Harga Modal (harga beli) SKU ini, menggantikan Harga Modal lama ({e.hargaModalLama ? rupiah(Number(e.hargaModalLama)) : 'belum ada'}).</span>
           </label>
           <label className="mt-2 flex items-start gap-2 rounded-xl bg-amber-50 p-2 text-[11px] text-amber-800">
             <input type="checkbox" checked={e.terapkan} onChange={ev => e.setTerapkan(ev.target.checked)} />

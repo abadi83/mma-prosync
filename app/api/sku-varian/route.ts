@@ -73,12 +73,15 @@ export async function POST(request: Request) {
     // 1. Simpan komponen & hitung HPP varian (sekaligus set sku_varian = TRUE).
     const hasil = await gantiKomponenVarian(skuVarianId, body.komponen, payload.tokoId);
 
-    // 2. Simpan hasil (badge + snapshot harga lama → baru).
+    // 2. Simpan hasil (badge + snapshot harga lama → baru + HPP sebagai Harga Modal).
     const simpan = await simpanHasilVarian(
       skuVarianId,
       {
         hargaJualBaru: Number(body?.hargaJualBaru) > 0 ? Number(body.hargaJualBaru) : undefined,
         terapkanHargaJual: body?.terapkanHargaJual === true,
+        hppVarian: hasil.totalHpp,
+        // Default: terapkan HPP ke Harga Modal kecuali dikirim false.
+        terapkanHpp: body?.terapkanHpp !== false,
       },
       payload.tokoId
     );
