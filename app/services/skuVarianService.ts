@@ -174,7 +174,7 @@ export async function gantiKomponenVarian(
       await query(
         `INSERT INTO sku_komponen
            (toko_id, sku_olahan_id, tipe, komponen_sku_id, nama_bebas, qty, harga_satuan, satuan, urutan)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+         VALUES ($1::uuid,$2::uuid,$3,$4::uuid,$5,$6::numeric,$7::numeric,$8,$9::int)`,
         [
           owner,
           skuVarianId,
@@ -438,11 +438,11 @@ export async function simpanHasilVarian(
   await query(
     `UPDATE sku_master
         SET sku_varian = TRUE,
-            harga_jual_lama = CASE WHEN harga_jual_lama IS NULL OR harga_jual_lama = 0 THEN $1 ELSE harga_jual_lama END,
-            harga_jual_baru = $2,
-            harga_jual = CASE WHEN $3 THEN $2 ELSE harga_jual END,
+            harga_jual_lama = CASE WHEN harga_jual_lama IS NULL OR harga_jual_lama = 0 THEN $1::numeric ELSE harga_jual_lama END,
+            harga_jual_baru = $2::numeric,
+            harga_jual = CASE WHEN $3::boolean THEN $2::numeric ELSE harga_jual END,
             updated_at = NOW()
-      WHERE id = $4 AND toko_id = $5`,
+      WHERE id = $4::uuid AND toko_id = $5::uuid`,
     [hargaSekarang, hargaBaru, terapkan, skuId, owner]
   );
 
