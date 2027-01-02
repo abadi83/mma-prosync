@@ -12,6 +12,24 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.9 — SKU Bundling: buat SKU baru dari gabungan beberapa SKU komponen
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+Tab baru **🎁 SKU Bundling** di Data Master untuk membuat **SKU BARU** dari gabungan beberapa SKU existing (mis. "PAKET Hemat Tukang Bangunan").
+
+- **Kode SKU otomatis** berformat `BNDL-<kode1>+<kode2>+<kode3>` (prefix `BNDL-` + kode tiap komponen digabung `+`).
+- **Pilih SKU komponen** — ketik/cari SKU existing; HPP tiap komponen mengikuti Harga Modal (harga beli) SKU tersebut otomatis.
+- **Rekomendasi harga per toko** memakai setelan fee, pajak, operasional, dan target keuntungan tiap toko marketplace; bisa dipakai/diketik manual.
+- **Task upload MP otomatis** — setelah SKU bundling dibuat, Task Harga untuk upload ke marketplace ikut dibuat agar muncul di tab 💲 Task Harga.
+- **Tandai "sudah tayang"** per toko (mengisi `sku_toko_listing`) agar harga MP bisa dibandingkan dengan rekomendasi (naik/turun).
+- **Badge 🎁 Bundling** menandai SKU ini di Daftar SKU (beda dengan 🔧 Produksi & 🔗 Varian).
+- **Stok mengikuti induk** — SKU bundling memakai `tipe_stok = 'share'` dengan induk = komponen pertama; stok tidak dihitung per komponen.
+- Migrasi **`056_create_sku_bundling.sql`** menambah kolom `sku_bundling`, `bundling_hash`. API baru **`/api/sku-bundling`** (GET daftar/rekomendasi, POST buat bundling, PUT tandai tayang).
+
+<!-- key: rilis-1-9-9-sku-bundling -->
+
 ## 1.9.8 — SKU Varian: rekalkulasi HPP presisi & perbandingan harga jual lama vs baru
 
 **Tipe:** fitur

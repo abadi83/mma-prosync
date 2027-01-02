@@ -27,6 +27,8 @@ export interface SkuItem {
   hargaJualLama?: number;
   /** Harga jual rekomendasi SKU Varian. */
   hargaJualBaru?: number;
+  /** TRUE bila SKU ini SKU Bundling gabungan (badge 🎁). */
+  skuBundling?: boolean;
 }
 
 const SYNC_INTERVAL = 60000; // 60 detik (sebelumnya 30s — hemat bandwidth 4700 SKU)

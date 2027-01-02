@@ -24,6 +24,8 @@ export interface SkuItem {
   hargaJualLama?: number;
   /** Harga jual rekomendasi SKU Varian (belum tentu diterapkan ke hargaJual). */
   hargaJualBaru?: number;
+  /** TRUE bila SKU ini SKU Bundling (gabungan SKU komponen menjadi SKU baru — badge 🎁). */
+  skuBundling?: boolean;
 }
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
@@ -33,7 +35,8 @@ const SELECT_SQL = `SELECT id, created_at, sku, nama, grade, kode_supplier_varia
   video_konten, gambar_toko, paket_besar, COALESCE(parent_sku,'') AS parent_sku, tipe_stok,
   COALESCE(sku_produksi, FALSE) AS sku_produksi, COALESCE(hpp_produksi, 0) AS hpp_produksi,
   COALESCE(sku_varian, FALSE) AS sku_varian, COALESCE(hpp_varian, 0) AS hpp_varian,
-  COALESCE(harga_jual_lama, 0) AS harga_jual_lama, COALESCE(harga_jual_baru, 0) AS harga_jual_baru
+  COALESCE(harga_jual_lama, 0) AS harga_jual_lama, COALESCE(harga_jual_baru, 0) AS harga_jual_baru,
+  COALESCE(sku_bundling, FALSE) AS sku_bundling
   FROM sku_master`;
 
 function mapRow(row: any): SkuItem {
@@ -56,6 +59,7 @@ function mapRow(row: any): SkuItem {
     hppVarian: Number(row.hpp_varian || 0),
     hargaJualLama: Number(row.harga_jual_lama || 0),
     hargaJualBaru: Number(row.harga_jual_baru || 0),
+    skuBundling: !!row.sku_bundling,
   };
 }
 
