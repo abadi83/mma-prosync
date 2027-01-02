@@ -113,10 +113,6 @@ function useBundlingEditor(tokoList: Toko[]) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { setErr(data?.error || 'Gagal membuat SKU Bundling.'); return; }
       setHasil(data);
-      // Trigger Task Harga agar user diingatkan upload SKU baru ke MP.
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('sku-saved', { detail: { sku: data.sku, oldHargaJual: 0, newHargaJual: data.hargaJualBaru || 0 } }));
-      }
     } catch {
       setErr('Gagal menyimpan. Coba lagi.');
     } finally {

@@ -66,10 +66,6 @@ const SYNC_KEYS = [
   'mma_pengantaran_offline',
   'mma_po_inventory_check',
   'mma_opname_saved',
-  // Task Harga
-  'mma_price_tasks',
-  'mma_price_history',
-  'mma_taskharga_settings',
   // Profil & Info Toko
   'mma_profil_nama',
   'mma_profil_email',

@@ -654,8 +654,6 @@ export function SkuTab() {
       }, ...prev]);
     }
 
-    const oldHargaJual = oldItem ? oldItem.hargaJual : 0;
-
     // ── Harga Discount: validasi % lalu pakai nilai manual, atau auto-hitung dari Harga Jual ──
     const diskonP = +f.diskonPersen || 0;
     if (diskonP < 0 || diskonP > 100) { setFerr('Diskon (%) harus antara 0–100.'); return; }
@@ -729,18 +727,6 @@ export function SkuTab() {
     }
     if (!oldItem?.videoKonten && f.videoKonten) {
       recordAktivitas([{ aksi: 'video-konten', sku: f.sku, nama: f.nama, detail: { status: 'dibuat' } }]);
-    }
-
-    if (typeof window !== 'undefined') {
-      const newHargaJual = +f.hargaJual || 0;
-      window.dispatchEvent(new CustomEvent('sku-saved', { detail: { sku: f.sku, oldHargaJual, newHargaJual } }));
-      try {
-        const queue = JSON.parse(localStorage.getItem('mma_pending_task_skus') || '[]');
-        const existingIdx = queue.findIndex((q: any) => (typeof q === 'string' ? q : q.sku) === f.sku);
-        if (existingIdx >= 0) queue[existingIdx] = { sku: f.sku, oldHargaJual, newHargaJual };
-        else queue.push({ sku: f.sku, oldHargaJual, newHargaJual });
-        localStorage.setItem('mma_pending_task_skus', JSON.stringify(queue));
-      } catch {}
     }
   };
 
@@ -851,19 +837,6 @@ export function SkuTab() {
       // ── Rekam aktivitas upload (untuk KPI) ──
       if (inserted > 0) setPage(1);
       recordAktivitas([{ aksi: 'upload', sku: '', nama: '', detail: { fileName: file.name, mode: upsertMode, inserted, updated, skipped } }]);
-
-      if (typeof window !== 'undefined') {
-        try {
-          const queue = JSON.parse(localStorage.getItem('mma_pending_task_skus') || '[]');
-          for (const item of incoming) {
-            window.dispatchEvent(new CustomEvent('sku-saved', { detail: { sku: item.sku, oldHargaJual: 0, newHargaJual: item.hargaJual } }));
-            const existingIdx = queue.findIndex((q: any) => (typeof q === 'string' ? q : q.sku) === item.sku);
-            if (existingIdx >= 0) queue[existingIdx] = { sku: item.sku, oldHargaJual: 0, newHargaJual: item.hargaJual };
-            else queue.push({ sku: item.sku, oldHargaJual: 0, newHargaJual: item.hargaJual });
-          }
-          localStorage.setItem('mma_pending_task_skus', JSON.stringify(queue));
-        } catch {}
-      }
 
       const parts: string[] = [];
       if (updated > 0) parts.push(`${updated} diupdate`);
