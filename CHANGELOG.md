@@ -12,6 +12,20 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.12 — Task Harga: Jadikan Rekomendasi + Task Diskon
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+Task Harga kini mendukung dua jenis tugas perubahan di marketplace:
+
+- **🎯 Jadikan Rekomendasi** — di panel "Tayang di Marketplace" (Master SKU), tombol baru mengisi `harga_sistem` sebuah listing dengan **harga rekomendasi** (dihitung dari HPP + fee/pajak/operasional/target margin toko). Setelah itu listing muncul di **Perlu Harga** untuk dikonfirmasi menjadi task ubah harga.
+- **🏷 Task Diskon** — untuk SKU yang sudah tayang, tetapkan **diskon target (%)** per SKU-toko. Diskon ini muncul di **Perlu Diskon**, dikonfirmasi jadi task "pasang diskon X% di MP". Saat user menyelesaikannya, diskon diterapkan & ditandai sinkron.
+- **Margin per SKU per toko** tetap didukung (override `target_margin_override`) sehingga rekomendasi tiap toko bisa beda.
+- Migrasi **`058_task_harga_rekomendasi_diskon.sql`** menambah `sku_price_task.jenis` (`harga`/`diskon`) & `diskon_target_persen`, serta `sku_toko_listing.diskon_sistem`. API `/api/task-harga` menambah aksi `jadikan-rekomendasi`, `set-diskon`, `konfirmasi-diskon`, dan `GET ?diskon=1` & `?rekomendasi=`.
+
+<!-- key: rilis-1-9-12-task-harga-rekomendasi-diskon -->
+
 ## 1.9.11 — Task Harga pindah ke Database + alur konfirmasi & sinkron
 
 **Tipe:** fitur

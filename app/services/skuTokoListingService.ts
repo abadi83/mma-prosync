@@ -477,3 +477,101 @@ export async function deleteListing(id: string, tokoId?: string): Promise<boolea
   );
   return (rowCount || 0) > 0;
 }
+
+/* ── Rekomendasi harga & diskon per listing ─────────────────────────────── */
+
+/**
+ * Hitung harga rekomendasi (harga usulan) untuk SATU listing berdasarkan HPP +
+ * setelan toko (+ override target margin per SKU). Mengembalikan harga usulan dan
+ * angka laba/margin saat ini & saat rekomendasi.
+ */
+export async function hitungRekomendasiListing(
+  listingId: string,
+  tokoOwnerId?: string
+): Promise<{ hargaUsulan: number | null; hargaSekarang: number; targetMargin: number; labaSekarang: number | null; labaSaatRekomendasi: number | null } | null> {
+  const owner = tokoOwnerId || DEFAULT_TOKO;
+  const r = await queryRow(
+    `SELECT l.*, sm.harga_beli_baru,
+            k.persen_fee, k.fee_lain, k.fee_nominal, k.pajak_persen,
+            k.operasional_persen, k.target_margin_persen
+       FROM sku_toko_listing l
+       JOIN sku_master sm ON sm.id = l.sku_id
+       JOIN marketplace_toko k ON k.id = l.toko_mp_id
+      WHERE l.id = $1 AND l.toko_id = $2`,
+    [listingId, owner]
+  );
+  if (!r) return null;
+
+  const hpp = Number(r.harga_beli_baru) > 0 ? Number(r.harga_beli_baru) : Number(r.hpp_snapshot || 0);
+  const targetMargin = r.target_margin_override !== null && r.target_margin_override !== undefined
+    ? Number(r.target_margin_override)
+    : Number(r.target_margin_persen || 0);
+  const hargaSekarang = Number(r.harga_manual ?? r.harga_real ?? 0);
+  const diskon = Math.min(hargaSekarang, Math.round(hargaSekarang * (Number(r.diskon_persen) || 0) / 100) + (Number(r.diskon_nominal) || 0));
+
+  const dasar = {
+    feePersen: (Number(r.persen_fee) || 0) + (Number(r.fee_lain) || 0),
+    feeNominal: Number(r.fee_nominal) || 0,
+    hpp,
+    targetMargin,
+    pajakPersen: Number(r.pajak_persen) || 0,
+    operasionalPersen: Number(r.operasional_persen) || 0,
+  };
+
+  const sekarang = hitungListing({ ...dasar, hargaReal: hargaSekarang, diskon });
+  const hargaUsulan = sekarang.hargaUsulan;
+  const saatRek = hargaUsulan !== null ? hitungListing({ ...dasar, hargaReal: hargaUsulan }) : null;
+
+  return {
+    hargaUsulan,
+    hargaSekarang,
+    targetMargin,
+    labaSekarang: sekarang.laba,
+    labaSaatRekomendasi: saatRek ? saatRek.laba : null,
+  };
+}
+
+/**
+ * Tetapkan harga sistem sebuah listing = harga rekomendasi (dari HPP + setelan toko).
+ * Setelah ini, listing jadi "belum sinkron" → muncul di Perlu Update untuk dikonfirmasi
+ * menjadi Task Harga. Mengembalikan harga rekomendasi yang dipakai.
+ */
+export async function jadikanHargaSistemRekomendasi(
+  listingId: string,
+  hargaRekomendasi: number | null,
+  tokoOwnerId?: string
+): Promise<number | null> {
+  const owner = tokoOwnerId || DEFAULT_TOKO;
+  // Bila hargaRekomendasi tidak diberikan → hitung otomatis dari setelan.
+  let harga = Number(hargaRekomendasi) || 0;
+  if (harga <= 0) {
+    const rek = await hitungRekomendasiListing(listingId, owner);
+    harga = Number(rek?.hargaUsulan) || 0;
+  }
+  if (harga <= 0) return null;
+
+  await query(
+    `UPDATE sku_toko_listing SET harga_sistem = $1, sinkron = FALSE, updated_at = NOW()
+      WHERE id = $2 AND toko_id = $3`,
+    [harga, listingId, owner]
+  );
+  return harga;
+}
+
+/** Tetapkan diskon target (diskon_sistem) sebuah listing untuk dipasang di MP. */
+export async function setDiskonSistem(
+  listingId: string,
+  diskonPersen: number,
+  tokoOwnerId?: string
+): Promise<{ ok: boolean; diskonPersen: number; diskonTerpasang: number } | null> {
+  const owner = tokoOwnerId || DEFAULT_TOKO;
+  const p = Math.max(0, Math.min(100, Number(diskonPersen) || 0));
+  const r = await queryRow('SELECT diskon_persen FROM sku_toko_listing WHERE id = $1 AND toko_id = $2', [listingId, owner]);
+  if (!r) return null;
+  await query(
+    'UPDATE sku_toko_listing SET diskon_sistem = $1, updated_at = NOW() WHERE id = $2 AND toko_id = $3',
+    [p, listingId, owner]
+  );
+  return { ok: true, diskonPersen: p, diskonTerpasang: Number(r.diskon_persen || 0) };
+}
+

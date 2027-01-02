@@ -7,6 +7,7 @@ interface Task {
   id: string; listingId: string | null; skuId: string | null; sku: string; namaProduk: string;
   tokoMpId: string | null; marketplace: string; tokoNama: string;
   hargaMp: number; hargaSistem: number; hargaRekomendasi: number;
+  jenis: 'harga' | 'diskon'; diskonTargetPersen: number;
   status: 'todo' | 'doing' | 'done' | 'skipped';
   assignedTo: string; completedAt: string | null; completedBy: string | null;
   hargaFinal: number | null; sinkron: boolean; catatan: string; buktiUrl: string; createdAt: string;
@@ -15,6 +16,11 @@ interface Task {
 interface Kandidat {
   listingId: string; skuId: string; sku: string; namaProduk: string;
   tokoMpId: string; marketplace: string; tokoNama: string; hargaMp: number; hargaSistem: number;
+}
+
+interface KandidatDiskon {
+  listingId: string; skuId: string; sku: string; namaProduk: string;
+  tokoMpId: string; marketplace: string; tokoNama: string; diskonSistem: number; diskonTerpasang: number;
 }
 
 const WARNA_STATUS: Record<string, string> = {
@@ -31,10 +37,11 @@ const WARNA_STATUS: Record<string, string> = {
 export default function TaskHargaDbTab() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [kandidat, setKandidat] = useState<Kandidat[]>([]);
+  const [kandidatDiskon, setKandidatDiskon] = useState<KandidatDiskon[]>([]);
   const [history, setHistory] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
-  const [view, setView] = useState<'tasks' | 'kandidat' | 'history'>('tasks');
+  const [view, setView] = useState<'tasks' | 'kandidat' | 'diskon' | 'history'>('tasks');
   const [filterStatus, setFilterStatus] = useState('semua');
   const [search, setSearch] = useState('');
   const [pilih, setPilih] = useState<Set<string>>(new Set());
@@ -46,13 +53,15 @@ export default function TaskHargaDbTab() {
   const load = useCallback(async () => {
     setLoading(true); setErr('');
     try {
-      const [t, k, h] = await Promise.all([
+      const [t, k, d, h] = await Promise.all([
         fetch('/api/task-harga').then(r => r.json()),
         fetch('/api/task-harga?kandidat=1').then(r => r.json()),
+        fetch('/api/task-harga?diskon=1').then(r => r.json()),
         fetch('/api/task-harga?history=1').then(r => r.json()),
       ]);
       setTasks(Array.isArray(t) ? t : []);
       setKandidat(Array.isArray(k) ? k : []);
+      setKandidatDiskon(Array.isArray(d) ? d : []);
       setHistory(Array.isArray(h) ? h : []);
     } catch {
       setErr('Gagal memuat data task harga.');
@@ -71,6 +80,18 @@ export default function TaskHargaDbTab() {
       setPilih(new Set());
       await load();
     } catch { setErr('Gagal konfirmasi.'); } finally { setProses(false); }
+  };
+
+  const konfirmasiDiskon = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    setProses(true); setErr('');
+    try {
+      const res = await fetch('/api/task-harga', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aksi: 'konfirmasi-diskon', listingIds: ids }) });
+      const d = await res.json();
+      if (!res.ok) { setErr(d?.error || 'Gagal konfirmasi diskon.'); return; }
+      setPilih(new Set());
+      await load();
+    } catch { setErr('Gagal konfirmasi diskon.'); } finally { setProses(false); }
   };
 
   const start = async (id: string) => {
@@ -107,7 +128,8 @@ export default function TaskHargaDbTab() {
     doing: tasks.filter(t => t.status === 'doing').length,
     done: tasks.filter(t => t.status === 'done').length,
     kandidat: kandidat.length,
-  }), [tasks, kandidat]);
+    diskon: kandidatDiskon.length,
+  }), [tasks, kandidat, kandidatDiskon]);
   if (loading) return <p className="mt-4 text-center text-sm text-slate-400">⏳ Memuat task…</p>;
 
   return (
@@ -117,14 +139,14 @@ export default function TaskHargaDbTab() {
         <div>
           <h2 className="text-lg font-bold text-slate-800 sm:text-xl">📋 Task Perubahan Harga Jual</h2>
           <p className="text-sm text-slate-500">
-            {stats.kandidat} perlu update • {stats.todo} menunggu • {stats.doing} dikerjakan • {stats.done} selesai
+            {stats.kandidat} perlu update harga • {stats.diskon} perlu diskon • {stats.todo} menunggu • {stats.doing} dikerjakan • {stats.done} selesai
           </p>
         </div>
         <div className="flex gap-1 rounded-xl bg-white p-1 shadow-sm">
-          {(['tasks', 'kandidat', 'history'] as const).map(v => (
+          {(['tasks', 'kandidat', 'diskon', 'history'] as const).map(v => (
             <button key={v} onClick={() => setView(v)}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${view === v ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-emerald-50'}`}>
-              {v === 'tasks' ? 'Task' : v === 'kandidat' ? `Perlu Update (${stats.kandidat})` : 'Riwayat'}
+              {v === 'tasks' ? 'Task' : v === 'kandidat' ? `Perlu Harga (${stats.kandidat})` : v === 'diskon' ? `Perlu Diskon (${stats.diskon})` : 'Riwayat'}
             </button>
           ))}
         </div>
@@ -165,6 +187,38 @@ export default function TaskHargaDbTab() {
           </div>
         </div>
       )}
+
+      {view === 'diskon' && (
+        <div className="mt-3 rounded-xl border border-orange-200 bg-orange-50/40 p-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold text-orange-800">🏷 SKU yang perlu dipasang diskon di MP (target diskon dari pusat)</p>
+            <button disabled={pilih.size === 0 || proses} onClick={() => void konfirmasiDiskon([...pilih])}
+              className="rounded-lg bg-orange-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">
+              {proses ? '⏳' : `Konfirmasi ${pilih.size} ke Task Diskon`}
+            </button>
+          </div>
+          <div className="mt-2 overflow-x-auto rounded-lg border border-orange-200 bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-orange-100 text-[10px] uppercase text-orange-700">
+                <tr><th className="px-2 py-1.5"></th><th className="px-2 py-1.5">SKU</th><th className="px-2 py-1.5">Toko</th><th className="px-2 py-1.5">Diskon Target</th><th className="px-2 py-1.5">Terpasang</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {kandidatDiskon.map(k => (
+                  <tr key={k.listingId} className={pilih.has(k.listingId) ? 'bg-orange-50/60' : ''}>
+                    <td className="px-2 py-1.5"><input type="checkbox" checked={pilih.has(k.listingId)} onChange={() => toggle(k.listingId)} /></td>
+                    <td className="px-2 py-1.5 font-mono text-[11px] font-semibold text-brand-700">{k.sku}<div className="truncate text-[10px] font-normal text-slate-500">{k.namaProduk}</div></td>
+                    <td className="px-2 py-1.5 text-slate-600">{k.marketplace} — {k.tokoNama}</td>
+                    <td className="px-2 py-1.5 font-semibold text-orange-700">{k.diskonSistem}%</td>
+                    <td className="px-2 py-1.5 text-slate-500">{k.diskonTerpasang}%</td>
+                  </tr>
+                ))}
+                {kandidatDiskon.length === 0 && <tr><td colSpan={5} className="px-2 py-6 text-center text-slate-400">Tidak ada diskon yang perlu dipasang.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {view === 'tasks' && (
         <div className="mt-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -183,12 +237,19 @@ export default function TaskHargaDbTab() {
                   <tr key={t.id}>
                     <td className="px-2 py-1.5 font-mono text-[11px] font-semibold text-brand-700">{t.sku}<div className="truncate text-[10px] font-normal text-slate-500">{t.namaProduk}</div></td>
                     <td className="px-2 py-1.5 text-slate-600">{t.marketplace} — {t.tokoNama}</td>
-                    <td className="px-2 py-1.5 text-slate-700">{rupiah(t.hargaMp)} → <span className="font-semibold text-emerald-700">{rupiah(t.hargaSistem)}</span></td>
-                    <td className="px-2 py-1.5"><span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${WARNA_STATUS[t.status]}`}>{t.status}</span></td>
+                    <td className="px-2 py-1.5 text-slate-700">
+                      {t.jenis === 'diskon'
+                        ? <span className="font-semibold text-orange-700">Pasang diskon {t.diskonTargetPersen}%</span>
+                        : <>{rupiah(t.hargaMp)} → <span className="font-semibold text-emerald-700">{rupiah(t.hargaSistem)}</span></>}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${t.jenis === 'diskon' ? 'bg-orange-100 text-orange-700' : ''}`}>{t.jenis === 'diskon' ? '🏷 Diskon' : ''}</span>
+                      <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${WARNA_STATUS[t.status]}`}>{t.status}</span>
+                    </td>
                     <td className="px-2 py-1.5">{t.sinkron ? <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">✅ Sinkron</span> : <span className="text-[10px] text-slate-400">—</span>}</td>
                     <td className="px-2 py-1.5">
                       {t.status === 'todo' && <button onClick={() => void start(t.id)} className="rounded bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">Mulai</button>}
-                      {t.status === 'doing' && <button onClick={() => { setSelesai(t); setHargaFinal(String(t.hargaSistem)); }} className="rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">Selesai</button>}
+                      {t.status === 'doing' && <button onClick={() => { setSelesai(t); setHargaFinal(String(t.hargaSistem || t.diskonTargetPersen)); }} className="rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">Selesai</button>}
                       {t.status === 'todo' && <button onClick={() => void skip(t.id)} className="ml-1 rounded bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">Lewati</button>}
                     </td>
                   </tr>

@@ -14,6 +14,8 @@ export interface TaskHarga {
   hargaMp: number;
   hargaSistem: number;
   hargaRekomendasi: number;
+  jenis: 'harga' | 'diskon';
+  diskonTargetPersen: number;
   status: 'todo' | 'doing' | 'done' | 'skipped';
   assignedTo: string;
   assignedId: string | null;
@@ -28,7 +30,8 @@ export interface TaskHarga {
 
 const SELECT_TASK = `SELECT id, listing_id, sku_id, sku, nama_produk, toko_mp_id, marketplace, toko_nama,
   COALESCE(harga_mp,0) AS harga_mp, COALESCE(harga_sistem,0) AS harga_sistem,
-  COALESCE(harga_rekomendasi,0) AS harga_rekomendasi, status, COALESCE(assigned_to,'') AS assigned_to,
+  COALESCE(harga_rekomendasi,0) AS harga_rekomendasi, jenis, COALESCE(diskon_target_persen,0) AS diskon_target_persen,
+  status, COALESCE(assigned_to,'') AS assigned_to,
   assigned_id, completed_at, completed_by, harga_final, sinkron, COALESCE(catatan,'') AS catatan,
   COALESCE(bukti_url,'') AS bukti_url, created_at
   FROM sku_price_task`;
@@ -46,6 +49,8 @@ function mapTask(r: any): TaskHarga {
     hargaMp: Number(r.harga_mp || 0),
     hargaSistem: Number(r.harga_sistem || 0),
     hargaRekomendasi: Number(r.harga_rekomendasi || 0),
+    jenis: (r.jenis === 'diskon' ? 'diskon' : 'harga') as TaskHarga['jenis'],
+    diskonTargetPersen: Number(r.diskon_target_persen || 0),
     status: (['todo', 'doing', 'done', 'skipped'].includes(r.status) ? r.status : 'todo') as TaskHarga['status'],
     assignedTo: r.assigned_to || '',
     assignedId: r.assigned_id || null,
@@ -144,7 +149,7 @@ export async function konfirmasiTask(
   let dibuat = 0;
   for (const r of rows) {
     const ada = await queryRow(
-      `SELECT id FROM sku_price_task WHERE toko_id = $1 AND listing_id = $2 AND status IN ('todo','doing') LIMIT 1`,
+      `SELECT id FROM sku_price_task WHERE toko_id = $1 AND listing_id = $2 AND status IN ('todo','doing') AND jenis = 'harga' LIMIT 1`,
       [owner, r.listing_id]
     );
     if (ada) continue;
@@ -152,8 +157,8 @@ export async function konfirmasiTask(
     await query(
       `INSERT INTO sku_price_task
          (toko_id, listing_id, sku_id, sku, nama_produk, toko_mp_id, marketplace, toko_nama,
-          harga_mp, harga_sistem, harga_rekomendasi, status, assigned_to, assigned_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,'todo',$11,$12)`,
+          harga_mp, harga_sistem, harga_rekomendasi, jenis, status, assigned_to, assigned_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,'harga','todo',$11,$12)`,
       [owner, r.listing_id, r.sku_id, r.sku, r.nama_produk, r.toko_mp_id, r.marketplace, r.toko_nama,
        Number(r.harga_mp), Number(r.harga_sistem), actor.nama || '', actor.id || null]
     );
@@ -161,6 +166,93 @@ export async function konfirmasiTask(
   }
   return dibuat;
 }
+
+/* ── Task Diskon ─────────────────────────────────────────────────────────── */
+
+/** Kandidat diskon: listing yang punya diskon_sistem tapi belum terpasang di MP. */
+export interface KandidatDiskon {
+  listingId: string;
+  skuId: string;
+  sku: string;
+  namaProduk: string;
+  tokoMpId: string;
+  marketplace: string;
+  tokoNama: string;
+  diskonSistem: number;
+  diskonTerpasang: number;
+}
+
+export async function getSkuPerluDiskon(tokoId?: string): Promise<KandidatDiskon[]> {
+  const { rows } = await query(
+    `SELECT l.id AS listing_id, l.sku_id, sm.sku, sm.nama AS nama_produk,
+            l.toko_mp_id, t.marketplace, t.nama AS toko_nama,
+            COALESCE(l.diskon_sistem,0) AS diskon_sistem,
+            COALESCE(l.diskon_persen,0) AS diskon_persen
+       FROM sku_toko_listing l
+       JOIN sku_master sm ON sm.id = l.sku_id
+       JOIN marketplace_toko t ON t.id = l.toko_mp_id
+      WHERE l.toko_id = $1
+        AND l.tayang = TRUE
+        AND l.diskon_sistem > 0
+        AND COALESCE(l.diskon_persen,0) <> l.diskon_sistem
+      ORDER BY sm.nama, t.marketplace, t.nama`,
+    [tokoId || DEFAULT_TOKO]
+  );
+  return rows.map(r => ({
+    listingId: r.listing_id,
+    skuId: r.sku_id,
+    sku: r.sku,
+    namaProduk: r.nama_produk || '',
+    tokoMpId: r.toko_mp_id,
+    marketplace: r.marketplace || '',
+    tokoNama: r.toko_nama || '',
+    diskonSistem: Number(r.diskon_sistem || 0),
+    diskonTerpasang: Number(r.diskon_persen || 0),
+  }));
+}
+
+/** Buat task diskon dari daftar listing (konfirmasi user). */
+export async function konfirmasiTaskDiskon(
+  listingIds: string[],
+  actor: { nama?: string; id?: string | null },
+  tokoId?: string
+): Promise<number> {
+  const owner = tokoId || DEFAULT_TOKO;
+  const ids = Array.isArray(listingIds) ? listingIds.filter(Boolean) : [];
+  if (ids.length === 0) return 0;
+
+  const { rows } = await query(
+    `SELECT l.id AS listing_id, l.sku_id, sm.sku, sm.nama AS nama_produk,
+            l.toko_mp_id, t.marketplace, t.nama AS toko_nama,
+            COALESCE(l.diskon_sistem,0) AS diskon_sistem
+       FROM sku_toko_listing l
+       JOIN sku_master sm ON sm.id = l.sku_id
+       JOIN marketplace_toko t ON t.id = l.toko_mp_id
+      WHERE l.toko_id = $1 AND l.id = ANY($2::uuid[]) AND l.diskon_sistem > 0`,
+    [owner, ids]
+  );
+
+  let dibuat = 0;
+  for (const r of rows) {
+    const ada = await queryRow(
+      `SELECT id FROM sku_price_task WHERE toko_id = $1 AND listing_id = $2 AND status IN ('todo','doing') AND jenis = 'diskon' LIMIT 1`,
+      [owner, r.listing_id]
+    );
+    if (ada) continue;
+
+    await query(
+      `INSERT INTO sku_price_task
+         (toko_id, listing_id, sku_id, sku, nama_produk, toko_mp_id, marketplace, toko_nama,
+          harga_mp, harga_sistem, harga_rekomendasi, jenis, diskon_target_persen, status, assigned_to, assigned_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,0,0,'diskon',$9,'todo',$10,$11)`,
+      [owner, r.listing_id, r.sku_id, r.sku, r.nama_produk, r.toko_mp_id, r.marketplace, r.toko_nama,
+       Number(r.diskon_sistem), actor.nama || '', actor.id || null]
+    );
+    dibuat++;
+  }
+  return dibuat;
+}
+
 
 
 /** Mulai task (status -> doing, catat siapa). */
@@ -188,7 +280,9 @@ export async function completeTask(
   if (!t) return false;
 
   const hargaFinal = Math.max(0, Number(input.hargaFinal) || 0);
-  const sinkron = hargaFinal > 0 && Number(t.harga_sistem) > 0 && hargaFinal === Number(t.harga_sistem);
+  // Task diskon: hargaFinal diabaikan; sinkron dianggap tercapai bila dikonfirmasi selesai.
+  const adalahDiskon = String(t.jenis) === 'diskon';
+  const sinkron = adalahDiskon ? true : (hargaFinal > 0 && Number(t.harga_sistem) > 0 && hargaFinal === Number(t.harga_sistem));
 
   await query(
     `UPDATE sku_price_task
@@ -199,7 +293,13 @@ export async function completeTask(
   );
 
   if (t.listing_id) {
-    if (sinkron) {
+    if (adalahDiskon) {
+      // Terapkan diskon target ke listing → tanda diskon sudah dipasang.
+      await query(
+        `UPDATE sku_toko_listing SET diskon_persen=$1, diskon_sistem=$1, sinkron=TRUE, updated_at=NOW() WHERE id=$2 AND toko_id=$3`,
+        [Number(t.diskon_target_persen) || 0, t.listing_id, owner]
+      );
+    } else if (sinkron) {
       await query(
         `UPDATE sku_toko_listing SET sinkron=TRUE, harga_manual=$1, harga_real=$1, sumber_harga='manual', updated_at=NOW() WHERE id=$2 AND toko_id=$3`,
         [hargaFinal, t.listing_id, owner]

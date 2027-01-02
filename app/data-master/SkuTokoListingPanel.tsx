@@ -108,6 +108,34 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
     } catch { setErr('Gagal konfirmasi ke task.'); }
   };
 
+  /** Tetapkan harga sistem listing = harga rekomendasi (dari HPP + setelan toko). */
+  const jadikanRekomendasi = async (l: Listing) => {
+    setErr('');
+    try {
+      const res = await fetch('/api/task-harga', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aksi: 'jadikan-rekomendasi', listingId: l.id }),
+      });
+      const d = await res.json();
+      if (!res.ok) { setErr(d?.error || 'Gagal menghitung rekomendasi.'); return; }
+      await load();
+    } catch { setErr('Gagal jadikan rekomendasi.'); }
+  };
+
+  /** Tetapkan diskon target untuk dipasang di MP. */
+  const setDiskon = async (l: Listing, diskonPersen: number) => {
+    setErr('');
+    try {
+      const res = await fetch('/api/task-harga', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aksi: 'set-diskon', listingId: l.id, diskonPersen }),
+      });
+      const d = await res.json();
+      if (!res.ok) { setErr(d?.error || 'Gagal set diskon.'); return; }
+      await load();
+    } catch { setErr('Gagal set diskon.'); }
+  };
+
   /** Buka form edit harga untuk satu listing. */
   const bukaEdit = (l: Listing) => {
     setEditId(l.id);
@@ -242,12 +270,24 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                     ⚠ Konfirmasi ke Task
                   </button>
                 ) : null}
+                <button type="button" onClick={() => void jadikanRekomendasi(l)} title="Isi harga sistem dengan harga rekomendasi (HPP + fee + target margin toko ini)"
+                  className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-bold text-violet-700 hover:bg-violet-200">🎯 Rekomendasi</button>
                 <button type="button" onClick={() => bukaEdit(l)} title="Edit harga & diskon toko ini"
                   className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-brand-100 hover:text-brand-700">✏️</button>
                 {/* Shortcut: buka form Ubah SKU (tab Harga) untuk produk ini tanpa keluar dari panel. */}
                 <button type="button" onClick={() => mintaUbahSku({ id: skuId, tabForm: 'harga' })}
                   title="Buka form Ubah SKU (tab Harga) untuk produk ini"
                   className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-brand-100 hover:text-brand-700">✏️ Produk</button>
+              </div>
+
+              {/* ── Diskon target untuk dipasang di MP ── */}
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1">
+                <span className="text-[9px] font-semibold text-slate-500">Diskon MP target:</span>
+                <input type="number" min="0" max="100" defaultValue={l.diskonPersen || 0}
+                  onKeyDown={e => { if (e.key === 'Enter') { const v = Number((e.target as HTMLInputElement).value) || 0; void setDiskon(l, v); } }}
+                  placeholder="%" className="w-14 rounded border px-1.5 py-0.5 text-[11px]" />
+                <button type="button" onClick={(e) => { const inp = (e.currentTarget.previousSibling as HTMLInputElement); void setDiskon(l, Number(inp?.value) || 0); }}
+                  className="rounded bg-orange-500 px-2 py-0.5 text-[9px] font-bold text-white hover:bg-orange-600">Set Diskon → Task</button>
               </div>
 
               {/* ── Form edit harga per toko ── */}
