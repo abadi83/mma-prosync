@@ -37,8 +37,12 @@ export async function GET(request: Request) {
     }
 
     // Rekomendasi harga per toko + perbandingan.
-    if (skuVarianId && rekomendasi === '1') {
-      return json(await rekomendasiVarian(0, skuVarianId, payload.tokoId));
+    // `hpp` (opsional): HPP dari editor yang sedang terbuka — bila ada, dipakai
+    // untuk hitung live tanpa menunggu tersimpan.
+    if (rekomendasi === '1') {
+      if (!skuVarianId) return json({ error: 'skuVarianId wajib diisi.' }, 400);
+      const hppParam = Number(searchParams.get('hpp')) || 0;
+      return json(await rekomendasiVarian(hppParam, skuVarianId, payload.tokoId));
     }
 
     // Komponen satu SKU Varian + HPP.

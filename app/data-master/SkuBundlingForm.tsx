@@ -67,10 +67,29 @@ function useBundlingEditor(tokoList: Toko[]) {
 
   const hit: any = useMemo(() => hitungHppBundling(komponenHitung), [komponenHitung]);
 
-  const rekomendasi = useMemo(() => {
+  // Rekomendasi UTAMA diambil dari server (membaca marketplace_toko langsung dari DB),
+  // sehingga selalu muncul walau `tokoList` prop belum termuat.
+  const [rekomendasiServer, setRekomendasiServer] = useState<any[] | null>(null);
+  useEffect(() => {
+    if (hit.totalHpp <= 0) { setRekomendasiServer([]); return; }
+    let batal = false;
+    fetch(`/api/sku-bundling?rekomendasi=${hit.totalHpp}&lama=0`)
+      .then(r => (r.ok ? r.json() : []))
+      .then((d: any) => { if (!batal) setRekomendasiServer(Array.isArray(d) ? d : []); })
+      .catch(() => { if (!batal) setRekomendasiServer(null); });
+    return () => { batal = true; };
+  }, [hit.totalHpp]);
+
+  // Fallback client-side bila server belum balas (tokoList prop tersedia).
+  const rekomendasiLokal = useMemo(() => {
     return (rekomendasiSemuaTokoVarian(hit.totalHpp, tokoList, 0) as Array<Record<string, any>>)
       .map((r): any => ({ toko: tokoList.find(t => t.id === r.tokoId), ...r }));
   }, [tokoList, hit.totalHpp]);
+
+  // Pakai hasil server bila sudah ada; selain itu fallback lokal.
+  const rekomendasi = rekomendasiServer !== null && rekomendasiServer.length > 0
+    ? rekomendasiServer.map((r: any) => ({ toko: tokoList.find(t => t.id === r.tokoId), ...r }))
+    : rekomendasiLokal;
 
   const simpan = useCallback(async () => {
     setErr('');

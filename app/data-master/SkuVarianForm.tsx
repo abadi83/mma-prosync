@@ -110,7 +110,25 @@ export function useVarianEditor(editId: string | null | undefined, tokoList: Tok
 
   const hit = useMemo(() => hitungHppVarian(komponenHitung), [komponenHitung]);
 
-  const rekomendasi = useMemo(() => {
+  // Rekomendasi utama diambil dari server (membaca marketplace_toko dari DB),
+  // sehingga selalu muncul walau `tokoList` prop belum termuat.
+  const [rekomendasiServer, setRekomendasiServer] = useState<any[] | null>(null);
+  useEffect(() => {
+    if (!editId || hit.totalHpp <= 0) { setRekomendasiServer([]); return; }
+    let batal = false;
+    fetch(`/api/sku-varian?skuVarianId=${encodeURIComponent(editId)}&rekomendasi=1&hpp=${hit.totalHpp}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: any) => {
+        if (batal) return;
+        const list = Array.isArray(d?.toko) ? d.toko : (Array.isArray(d) ? d : []);
+        setRekomendasiServer(list);
+      })
+      .catch(() => { if (!batal) setRekomendasiServer(null); });
+    return () => { batal = true; };
+  }, [editId, hit.totalHpp]);
+
+  // Fallback client-side bila server belum balas.
+  const rekomendasiLokal = useMemo(() => {
     const lama = Number(hargaJualLama) || 0;
     return tokoList.map<{ toko: Toko; [k: string]: any }>(t => {
       const r: any = rekomendasiHargaVarian(hit.totalHpp, {
@@ -121,6 +139,10 @@ export function useVarianEditor(editId: string | null | undefined, tokoList: Tok
       return { toko: t, ...r };
     });
   }, [tokoList, hit.totalHpp, hargaJualLama]);
+
+  const rekomendasi = rekomendasiServer !== null && rekomendasiServer.length > 0
+    ? rekomendasiServer.map((r: any) => ({ toko: tokoList.find(t => t.id === r.tokoId), ...r }))
+    : rekomendasiLokal;
 
   const simpan = useCallback(async () => {
     setErr('');
