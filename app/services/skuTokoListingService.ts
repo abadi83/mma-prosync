@@ -31,6 +31,10 @@ export interface SkuTokoListing {
   targetMarginOverride: number | null;
   /** Target margin efektif yang dipakai (override ?? setelan toko). */
   targetMarginEfektif: number;
+  /** Harga rekomendasi sistem (tolak ukur sinkron). */
+  hargaSistem: number | null;
+  /** TRUE bila harga MP sudah sama dengan harga sistem. */
+  sinkron: boolean;
 }
 
 const DEFAULT_TOKO = process.env.DEFAULT_TOKO_ID || 'a0a0a0a0-0000-0000-0000-000000000001';
@@ -68,6 +72,8 @@ function mapRow(row: any): SkuTokoListing {
     targetMarginEfektif: row.target_margin_override !== null && row.target_margin_override !== undefined
       ? Number(row.target_margin_override)
       : Number(row.setelan_target_margin || 0),
+    hargaSistem: num(row.harga_sistem),
+    sinkron: !!row.sinkron,
   };
 }
 
@@ -112,6 +118,10 @@ export interface UpsertListingInput {
   operasionalPersen?: number;
   tayang?: boolean;
   sumber?: string;
+  /** Harga rekomendasi sistem (untuk tolak ukur sinkron). Bila kosong = hargaReal. */
+  hargaSistem?: number;
+  /** Paksa status sinkron (default: true bila sumber 'manual' = harga sistem). */
+  sinkron?: boolean;
 }
 
 /**
@@ -136,8 +146,8 @@ export async function upsertListing(data: UpsertListingInput, tokoId?: string): 
     `INSERT INTO sku_toko_listing
        (toko_id, sku_id, toko_mp_id, sku_mp, sku_induk_mp, nama_mp, url_produk,
         harga_real, harga_setelah_diskon, fee_persen, fee_nominal,
-        hpp_snapshot, laba, margin_persen, tayang, sumber, terakhir_sync)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NOW())
+        hpp_snapshot, laba, margin_persen, tayang, sumber, harga_sistem, sinkron, terakhir_sync)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,NOW())
      ON CONFLICT (sku_id, toko_mp_id) DO UPDATE SET
        sku_mp = EXCLUDED.sku_mp,
        sku_induk_mp = EXCLUDED.sku_induk_mp,
@@ -152,6 +162,8 @@ export async function upsertListing(data: UpsertListingInput, tokoId?: string): 
        margin_persen = EXCLUDED.margin_persen,
        tayang = EXCLUDED.tayang,
        sumber = EXCLUDED.sumber,
+       harga_sistem = COALESCE(EXCLUDED.harga_sistem, sku_toko_listing.harga_sistem),
+       sinkron = EXCLUDED.sinkron,
        terakhir_sync = NOW(),
        updated_at = NOW()
      RETURNING *`,
@@ -164,6 +176,9 @@ export async function upsertListing(data: UpsertListingInput, tokoId?: string): 
       data.hargaReal, hit.hargaSetelahDiskon, hit.feePersen, hit.feeTotal,
       hit.hppEfektif, hit.laba, hit.marginPersen,
       data.tayang !== false, data.sumber || 'upload',
+      // harga_sistem: bila manual (rekomendasi) = hargaReal; sinkron default true.
+      data.hargaSistem !== undefined ? data.hargaSistem : (data.sumber === 'manual' ? data.hargaReal : null),
+      data.sinkron !== undefined ? data.sinkron : (data.sumber === 'manual'),
     ]
   );
 

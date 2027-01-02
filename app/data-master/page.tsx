@@ -9,8 +9,7 @@ import { KategoriTab } from './KategoriTab';
 import { TokoTab } from './TokoTab';
 import { PelangganTab } from './PelangganTab';
 import { FleetTab } from './FleetTab';
-import TaskHargaTab from '@/app/components/TaskHargaTab';
-
+import TaskHargaDbTab from '@/app/components/TaskHargaDbTab';
 import { SkuMpProductUpload } from './SkuMpProductUpload';
 import { SkuProduksiTab } from './SkuProduksiTab';
 import { SkuVarianTab } from './SkuVarianTab';
@@ -117,7 +116,7 @@ export default function DataMasterPage() {
         {tab === 'supplier' && <SupplierTab />}
         {tab === 'kategori' && <KategoriTab />}
         {tab === 'toko' && <TokoTab />}
-        {tab === 'taskharga' && <TaskHargaTab />}
+        {tab === 'taskharga' && <TaskHargaDbTab />}
         {tab === 'pelanggan' && <PelangganTab />}
         {tab === 'fleet' && <FleetTab />}
       </section>

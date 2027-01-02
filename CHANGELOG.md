@@ -12,6 +12,22 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.11 — Task Harga pindah ke Database + alur konfirmasi & sinkron
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+Task Perubahan Harga Jual kini **disimpan di database** (bukan lagi localStorage per-browser), sehingga semua user saling sinkron. Sumber kebenaran = harga per SKU per toko di `sku_toko_listing`.
+
+- **Sumber toko baru:** Task Harga tidak lagi bergantung kolom teks lama `statusUploadToko`, melainkan data `sku_toko_listing` (harga MP vs harga sistem/rekomendasi).
+- **Konfirmasi ke Task:** daftar SKU yang harganya **belum sinkron** (harga MP ≠ harga rekomendasi) tampil di tab **Perlu Update**. User mencentang lalu klik **Konfirmasi ke Task** untuk memasukkannya sebagai task.
+- **Dua arah:** tombol **⚠ Konfirmasi ke Task** juga tersedia langsung di panel **Tayang di Marketplace** pada Master SKU.
+- **Tanda Sinkron:** setelah user menyelesaikan task dengan harga final **sama** dengan rekomendasi sistem, task & listing ditandai **✅ Sinkron**; bila beda, harga final tetap dicatat (tidak sinkron).
+- **Riwayat:** setiap perubahan harga dicatat di `sku_price_history` (siapa, kapan, lama → baru).
+- Migrasi **`057_create_sku_price_task.sql`** menambah `sku_toko_listing.harga_sistem`, `sku_toko_listing.sinkron`, serta tabel `sku_price_task` & `sku_price_history`. API baru **`/api/task-harga`** (GET task/kandidat/riwayat, POST konfirmasi/start, PUT complete/skip, DELETE).
+
+<!-- key: rilis-1-9-11-task-harga-database-sinkron -->
+
 ## 1.9.10 — Auto-tayang harga rekomendasi ke semua toko MP
 
 **Tipe:** fitur

@@ -31,6 +31,8 @@ interface Listing {
   hargaUsulan?: number | null;
   selisih?: number | null;
   targetMargin?: number;
+  hargaSistem?: number | null;
+  sinkron?: boolean;
 }
 
 interface Toko {
@@ -91,6 +93,20 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
   }, [skuId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  /** Konfirmasi satu listing → masukkan ke Task Harga (database). */
+  const konfirmasiListing = async (l: Listing) => {
+    setErr('');
+    try {
+      const res = await fetch('/api/task-harga', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aksi: 'konfirmasi', listingIds: [l.id] }),
+      });
+      const d = await res.json();
+      if (!res.ok) { setErr(d?.error || 'Gagal konfirmasi ke task.'); return; }
+      await load();
+    } catch { setErr('Gagal konfirmasi ke task.'); }
+  };
 
   /** Buka form edit harga untuk satu listing. */
   const bukaEdit = (l: Listing) => {
@@ -218,6 +234,14 @@ export function SkuTokoListingPanel({ skuId, hpp, tokoList }: { skuId: string; h
                 <span className={`ml-auto rounded-full px-1.5 py-0.5 text-[9px] font-bold ${l.tayang ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}`}>
                   {l.tayang ? '✅ Tayang' : '⏸ Tidak tayang'}
                 </span>
+                {l.sinkron ? (
+                  <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700" title={`Harga MP sudah sama dengan sistem ${l.hargaSistem ? rupiah(l.hargaSistem) : ''}`}>✅ Sinkron</span>
+                ) : l.hargaSistem && l.hargaSistem > 0 && (l.hargaManual ?? l.hargaReal ?? 0) !== l.hargaSistem ? (
+                  <button type="button" onClick={() => void konfirmasiListing(l)}
+                    className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 hover:bg-amber-200" title="Masukkan perubahan harga ini ke Task Harga">
+                    ⚠ Konfirmasi ke Task
+                  </button>
+                ) : null}
                 <button type="button" onClick={() => bukaEdit(l)} title="Edit harga & diskon toko ini"
                   className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-brand-100 hover:text-brand-700">✏️</button>
                 {/* Shortcut: buka form Ubah SKU (tab Harga) untuk produk ini tanpa keluar dari panel. */}
