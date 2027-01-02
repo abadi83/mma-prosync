@@ -313,6 +313,50 @@ export async function rekomendasiVarian(
   return { totalHpp: hpp, hargaLama, toko };
 }
 
+/**
+ * Auto-tayang SKU Varian ke semua toko MP dengan harga rekomendasi per toko.
+ * Bila `hargaJualBaru` diisi, harga itu dipakai seragam (override).
+ */
+export async function autoTayangVarian(
+  skuId: string,
+  data: { totalHpp: number; hargaJualBaru?: number },
+  tokoId?: string
+): Promise<number> {
+  const owner = tokoId || DEFAULT_TOKO;
+  const totalHpp = Number(data.totalHpp) || 0;
+  const override = Number(data.hargaJualBaru) || 0;
+
+  const sm = await queryRow('SELECT COALESCE(hpp_varian,0) AS hpp FROM sku_master WHERE id = $1 AND toko_id = $2', [skuId, owner]);
+  const hpp = totalHpp > 0 ? totalHpp : Number(sm?.hpp) || 0;
+
+  const daftarToko = await getMarketplaceToko(owner);
+  const rekom = rekomendasiSemuaTokoVarian(hpp, daftarToko, 0) as Array<Record<string, any>>;
+
+  const { upsertListing } = await import('./skuTokoListingService');
+  let ditayangkan = 0;
+  for (const r of rekom) {
+    const harga = override > 0 ? override : (Number(r.hargaJual) || 0);
+    if (harga <= 0) continue;
+    const t = daftarToko.find(x => x.id === r.tokoId);
+    if (!t) continue;
+    await upsertListing({
+      skuId,
+      tokoMpId: String(r.tokoId),
+      hargaReal: harga,
+      feePersen: (t.persenFee || 0) + (t.feeLain || 0),
+      feeNominal: t.feeNominal || 0,
+      hpp,
+      targetMargin: t.targetMargin || 0,
+      pajakPersen: t.pajakPersen || 0,
+      operasionalPersen: t.operasionalPersen || 0,
+      tayang: true,
+      sumber: 'manual',
+    }, owner);
+    ditayangkan++;
+  }
+  return ditayangkan;
+}
+
 
 /* ── Daftar & badge SKU Varian ───────────────────────────────────────────── */
 

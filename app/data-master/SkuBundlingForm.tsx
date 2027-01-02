@@ -30,6 +30,7 @@ function useBundlingEditor(tokoList: Toko[]) {
   const [skuList, setSkuList] = useState<SkuMaster[]>([]);
   const [baris, setBaris] = useState<Baris[]>([buatBaris(), buatBaris()]);
   const [hargaJualBaru, setHargaJualBaru] = useState('');
+  const [autoTayang, setAutoTayang] = useState(true);
   const [err, setErr] = useState('');
   const [proses, setProses] = useState(false);
   const [hasil, setHasil] = useState<any>(null);
@@ -106,6 +107,7 @@ function useBundlingEditor(tokoList: Toko[]) {
           nama: nama.trim(),
           komponen: komponenValid.map(b => ({ komponenSkuId: b.komponenSkuId, qty: Number(b.qty) || 1 })),
           hargaJualBaru: Number(hargaJualBaru) > 0 ? Number(hargaJualBaru) : undefined,
+          autoTayang,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -120,11 +122,11 @@ function useBundlingEditor(tokoList: Toko[]) {
     } finally {
       setProses(false);
     }
-  }, [nama, baris, hit.totalHpp, hargaJualBaru]);
+  }, [nama, baris, hit.totalHpp, hargaJualBaru, autoTayang]);
 
   return {
     nama, setNama, baris, hit, kodeSku, rekomendasi, hargaJualBaru, setHargaJualBaru,
-    skuList, err, proses, hasil, ubah, tambah, hapus, simpan, setHasil,
+    autoTayang, setAutoTayang, skuList, err, proses, hasil, ubah, tambah, hapus, simpan, setHasil,
   };
 }
 
@@ -157,7 +159,7 @@ export function SkuBundlingForm({ tokoList, onSelesai, onBatal }: {
               <span className="font-semibold text-slate-800">{rupiah(k.subtotal)}</span>
             </div>
           ))}
-          <p className="pt-1 font-semibold text-slate-700">Rekomendasi harga per toko:</p>
+          <p className="pt-1 font-semibold text-slate-700">Rekomendasi harga per toko (otomatis terisi):</p>
           {rek.length === 0 && <p className="text-[11px] text-slate-400">Belum ada toko marketplace dengan target margin.</p>}
           {rek.map((r: any) => (
             <div key={r.tokoId} className="flex flex-wrap items-center gap-2 border-b border-slate-100 py-1 last:border-0">
@@ -166,6 +168,9 @@ export function SkuBundlingForm({ tokoList, onSelesai, onBatal }: {
               {r.marginBersihBaru !== null && <span className="text-emerald-600">laba {Number(r.marginBersihBaru).toFixed(1)}%</span>}
             </div>
           ))}
+          {e.hasil.ditayangkan > 0 && (
+            <p className="pt-1 text-[10px] font-semibold text-emerald-700">✅ Otomatis ditayangkan ke {e.hasil.ditayangkan} toko MP dengan harga rekomendasi.</p>
+          )}
           <p className="pt-1 text-[10px] text-slate-400">💡 Task upload ke MP sudah dibuat — cek tab 💲 Task Harga.</p>
         </div>
         <div className="mt-4 flex gap-2">
@@ -267,9 +272,13 @@ export function SkuBundlingForm({ tokoList, onSelesai, onBatal }: {
           <label className="mt-2 flex flex-col gap-1">
             <span className="text-[11px] font-semibold text-slate-600">Harga Jual Baru (Rp)</span>
             <input type="number" value={e.hargaJualBaru} onChange={ev => e.setHargaJualBaru(ev.target.value)}
-              placeholder="Pilih dari rekomendasi atau ketik sendiri" className="rounded-xl border px-2 py-1.5 text-sm" />
+              placeholder="Kosong = pakai rekomendasi tiap toko" className="rounded-xl border px-2 py-1.5 text-sm" />
           </label>
-          <p className="mt-2 text-[10px] text-slate-400">Setelah dibuat, tandai &quot;sudah tayang&quot; dari Master SKU; Task upload MP otomatis dibuat.</p>
+          <label className="mt-2 flex items-start gap-2 rounded-xl bg-orange-50 p-2 text-[11px] text-orange-800">
+            <input type="checkbox" checked={e.autoTayang} onChange={ev => e.setAutoTayang(ev.target.checked)} />
+            <span><strong>Auto-tayang ke semua toko MP</strong> — isi otomatis harga rekomendasi sesuai setelan tiap toko (fee, pajak, target margin). Bila "Harga Jual Baru" diisi, harga itu dipakai seragam.</span>
+          </label>
+          <p className="mt-2 text-[10px] text-slate-400">Setelah dibuat, harga tiap toko otomatis terisi rekomendasi; Task upload MP juga dibuat.</p>
         </div>
       )}
 

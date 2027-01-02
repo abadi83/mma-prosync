@@ -12,6 +12,22 @@
 > Komentar `<!-- key: ... -->` dipakai agar tidak terjadi duplikat saat sinkron ulang —
 > biarkan apa adanya bila tidak perlu.
 
+## 1.9.10 — Auto-tayang harga rekomendasi ke semua toko MP
+
+**Tipe:** fitur
+**Oleh:** Tim MMA
+
+Saat membuat **SKU Bundling** atau menyimpan **SKU Varian**, harga jual per toko marketplace kini **terisi otomatis** dari rekomendasi sesuai setelan tiap toko (fee, pajak, operasional, target margin) — tidak perlu diisi manual satu per satu.
+
+- Centang **"Auto-tayang ke semua toko MP"** (default aktif): sistem mengisi harga rekomendasi tiap toko ke listing marketplace (tabel `sku_toko_listing`) sehingga langsung siap dibandingkan naik/turun di Master SKU.
+- Bila kolom **Harga Jual Baru** diisi, harga itu dipakai **seragam** untuk semua toko; bila dikosongkan, tiap toko memakai rekomendasinya sendiri.
+- Rekomendasi harga per toko kini diambil dari **server** (membaca setelan `marketplace_toko` langsung), sehingga selalu tampil walau data toko belum termuat di halaman.
+- Layar sukses menampilkan jumlah toko yang otomatis ditayangkan beserta harga rekomendasinya.
+
+API `/api/sku-bundling` & `/api/sku-varian` menerima `autoTayang` (default true) dan mengembalikan `ditayangkan` (jumlah toko).
+
+<!-- key: rilis-1-9-10-auto-tayang-harga-rekomendasi-mp -->
+
 ## 1.9.9 — SKU Bundling: buat SKU baru dari gabungan beberapa SKU komponen
 
 **Tipe:** fitur

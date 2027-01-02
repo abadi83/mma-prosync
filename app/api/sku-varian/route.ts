@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { AUTH_COOKIE, verifyAuthToken } from '@/app/lib/authToken';
 import {
   getKomponenVarian, segarkanHargaKomponenVarian, gantiKomponenVarian,
-  rekomendasiVarian, getDaftarVarian, simpanHasilVarian, getSkuShareExisting,
+  rekomendasiVarian, getDaftarVarian, simpanHasilVarian, getSkuShareExisting, autoTayangVarian,
 } from '@/app/services/skuVarianService';
 
 export const dynamic = 'force-dynamic';
@@ -93,7 +93,16 @@ export async function POST(request: Request) {
     // 3. Rekomendasi per toko dari HPP terbaru.
     const rekomendasi = await rekomendasiVarian(hasil.totalHpp, skuVarianId, payload.tokoId);
 
-    return json({ success: true, ...hasil, simpan, rekomendasi });
+    // 4. Auto-tayang ke semua toko MP dengan harga rekomendasi (default aktif).
+    let ditayangkan = 0;
+    if (body?.autoTayang !== false) {
+      ditayangkan = await autoTayangVarian(skuVarianId, {
+        totalHpp: hasil.totalHpp,
+        hargaJualBaru: Number(body?.hargaJualBaru) || 0,
+      }, payload.tokoId);
+    }
+
+    return json({ success: true, ...hasil, simpan, rekomendasi, ditayangkan });
   } catch (err: any) {
     console.error('POST /api/sku-varian error:', err?.message);
     return json({ error: err?.message || 'Gagal menyimpan SKU Varian' }, 500);

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { AUTH_COOKIE, verifyAuthToken } from '@/app/lib/authToken';
 import {
-  createBundling, getDaftarBundling, rekomendasiBundling, tandaiTayangBundling,
+  createBundling, getDaftarBundling, rekomendasiBundling, tandaiTayangBundling, autoTayangBundling,
 } from '@/app/services/skuBundlingService';
 
 export const dynamic = 'force-dynamic';
@@ -62,7 +62,17 @@ export async function POST(request: Request) {
 
     // Rekomendasi per toko dari HPP terbaru untuk ditampilkan di layar sukses.
     const rekomendasi = await rekomendasiBundling(hasil.totalHpp, 0, payload.tokoId);
-    return json({ success: true, ...hasil, rekomendasi });
+
+    // Auto-tayang ke semua toko MP dengan harga rekomendasi (default aktif).
+    let ditayangkan = 0;
+    if (body?.autoTayang !== false) {
+      ditayangkan = await autoTayangBundling(hasil.id, {
+        totalHpp: hasil.totalHpp,
+        hargaJualBaru: Number(body?.hargaJualBaru) || 0,
+      }, payload.tokoId);
+    }
+
+    return json({ success: true, ...hasil, rekomendasi, ditayangkan });
   } catch (err: any) {
     if (err?.code === 'SKU_DUPLIKAT') return json({ error: err.message }, 409);
     if (String(err?.code || '').startsWith('BUNDLING_')) return json({ error: err.message }, 400);

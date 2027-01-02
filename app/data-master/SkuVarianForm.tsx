@@ -47,6 +47,8 @@ export function useVarianEditor(editId: string | null | undefined, tokoList: Tok
   const [terapkan, setTerapkan] = useState(false);
   /** Terapkan HPP presisi sebagai Harga Modal baru (default aktif). */
   const [terapkanHpp, setTerapkanHpp] = useState(true);
+  /** Auto-tayang ke semua toko MP dengan harga rekomendasi (default aktif). */
+  const [autoTayang, setAutoTayang] = useState(true);
   const [err, setErr] = useState('');
   const [proses, setProses] = useState(false);
   const [hasil, setHasil] = useState<any>(null);
@@ -168,6 +170,7 @@ export function useVarianEditor(editId: string | null | undefined, tokoList: Tok
           terapkanHargaJual: terapkan,
           hppVarian: hit.totalHpp,
           terapkanHpp,
+          autoTayang,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -178,12 +181,12 @@ export function useVarianEditor(editId: string | null | undefined, tokoList: Tok
     } finally {
       setProses(false);
     }
-  }, [editId, hit.totalHpp, baris, hargaJualBaru, terapkan, terapkanHpp]);
+  }, [editId, hit.totalHpp, baris, hargaJualBaru, terapkan, terapkanHpp, autoTayang]);
 
   return {
-    sku, nama, baris, hit, rekomendasi, hargaJualLama, hargaJualBaru, hargaModalLama, terapkan, terapkanHpp,
+    sku, nama, baris, hit, rekomendasi, hargaJualLama, hargaJualBaru, hargaModalLama, terapkan, terapkanHpp, autoTayang,
     err, proses, hasil, skuList, editId,
-    setHargaJualLama, setHargaJualBaru, setTerapkan, setTerapkanHpp, setHasil, ubah, tambah, hapus, simpan,
+    setHargaJualLama, setHargaJualBaru, setTerapkan, setTerapkanHpp, setAutoTayang, setHasil, ubah, tambah, hapus, simpan,
   };
 }
 
@@ -399,6 +402,10 @@ export function SkuVarianForm({ tokoList, editId, onSelesai, onBatal }: {
           <label className="mt-2 flex items-start gap-2 rounded-xl bg-amber-50 p-2 text-[11px] text-amber-800">
             <input type="checkbox" checked={e.terapkan} onChange={ev => e.setTerapkan(ev.target.checked)} />
             <span>Terapkan harga jual baru ke SKU ini (harga_jual master). Bila tidak dicentang, hanya tersimpan sebagai rekomendasi.</span>
+          </label>
+          <label className="mt-2 flex items-start gap-2 rounded-xl bg-orange-50 p-2 text-[11px] text-orange-800">
+            <input type="checkbox" checked={e.autoTayang} onChange={ev => e.setAutoTayang(ev.target.checked)} />
+            <span><strong>Auto-tayang ke semua toko MP</strong> — isi otomatis harga rekomendasi sesuai setelan tiap toko (fee, pajak, target margin). Bila "Harga Jual Baru" diisi, harga itu dipakai seragam.</span>
           </label>
         </div>
       )}
